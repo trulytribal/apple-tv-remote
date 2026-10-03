@@ -1,0 +1,14 @@
+{
+  "name": "evolution-apple-tv-remote",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Minimal Mac Apple TV remote",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "./node_modules/electron/dist/Electron.app/Contents/MacOS/Electron .",
+    "test": "node --test test.cjs && .venv/bin/python -m unittest test_bridge.py"
+  },
+  "devDependencies": {
+    "electron": "44.5.1"
+  }
+}

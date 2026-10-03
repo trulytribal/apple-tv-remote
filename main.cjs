@@ -1,0 +1,85 @@
+const {app, BrowserWindow, ipcMain, dialog, globalShortcut} = require('electron');
+const {spawn} = require('node:child_process');
+const readline = require('node:readline');
+const path = require('node:path');
+const {registerShortcuts} = require('./shortcuts.cjs');
+const {startRaycastServer} = require('./raycast-server.cjs');
+let raycastServer, commandTail=Promise.resolve();
+let shortcutBindings = [];
+let win, bridge, nextId = 0;
+const pending = new Map();
+let stopping = false;
+function request(payload, options = {}) {
+  if(payload.action !== 'command') return rawRequest(payload);
+  const result=commandTail.then(()=>{
+    if(options.signal?.aborted || (options.deadline !== undefined && Date.now() >= options.deadline)) {
+      throw new Error('Command expired in the queue. No command was sent.');
+    }
+    options.onDispatch?.();
+    return rawRequest(payload);
+  });
+  commandTail=result.catch(()=>{});
+  return result;
+}
+function rawRequest(payload) {
+  return new Promise((resolve, reject) => {
+    if (!bridge || bridge.exitCode !== null || !bridge.stdin.writable) return reject(new Error('Bridge is offline. Restart the app.'));
+    const id = ++nextId;
+    const timer = setTimeout(() => {pending.delete(id); reject(new Error('Request timed out. Restart the app and retry.'));}, 45000);
+    pending.set(id, {resolve, reject, timer});
+    bridge.stdin.write(JSON.stringify({...payload, id}) + '\n');
+  });
+}
+function startBridge() {
+  bridge = spawn(path.join(__dirname, '.venv/bin/python'), ['-u', path.join(__dirname, 'bridge.py')], {cwd: __dirname, stdio: ['pipe', 'pipe', 'pipe']});
+  readline.createInterface({input: bridge.stdout}).on('line', line => {
+    let msg; try {msg = JSON.parse(line);} catch {return;}
+    if (msg.event) {win?.webContents.send('bridge-event', msg); return;}
+    const p = pending.get(msg.id); if (!p) return;
+    clearTimeout(p.timer); pending.delete(msg.id);
+    if (msg.ok) p.resolve(msg.result); else p.reject(new Error(msg.error));
+  });
+  // Never print library stderr: it can contain sensitive protocol details.
+  bridge.stderr.resume();
+  const failed = () => {
+    for (const p of pending.values()) {clearTimeout(p.timer); p.reject(new Error('Python bridge stopped. Restart the app.'));}
+    pending.clear();
+    if (!stopping) win?.webContents.send('bridge-event', {event:'disconnected', message:'Python bridge stopped. Restart the app.'});
+  };
+  bridge.on('error', failed); bridge.on('exit', failed);
+}
+app.setName('Apple TV Remote');
+const ownsInstance=app.requestSingleInstanceLock();
+if(!ownsInstance)app.quit();
+app.on('second-instance',()=>{if(win){win.show();win.focus();}});
+if(ownsInstance)app.whenReady().then(() => {
+  win = new BrowserWindow({width:480, height:790, minWidth:440, minHeight:730, title:'Apple TV Remote', backgroundColor:'#10151e', webPreferences:{preload:path.join(__dirname,'preload.cjs'), contextIsolation:true, nodeIntegration:false, sandbox:true}});
+  win.webContents.setWindowOpenHandler(() => ({action:'deny'}));
+  win.webContents.on('will-navigate', e => e.preventDefault());
+  ipcMain.handle('remote', async (event, payload) => {
+    if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) throw new Error('Invalid caller');
+    if (!payload || !['scan','connect','disconnect','pair','pin','cancel_pair','command'].includes(payload.action)) throw new Error('Invalid action');
+    if (payload.action === 'pair') {
+      const answer = await dialog.showMessageBox(win, {type:'question', buttons:['Cancel','Pair Apple TV'], defaultId:0, cancelId:0, message:'Allow this Mac to control the selected Apple TV?', detail:'Pairing grants remote access on the Apple TV. This quick version keeps credentials only until you quit. You can revoke the grant in Apple TV Settings > Remotes and Devices > Remote App and Devices.'});
+      if (answer.response !== 1) return {cancelled:true};
+    }
+    return request(payload);
+  });
+  shortcutBindings = registerShortcuts(globalShortcut, command => {
+    if (win && !win.isDestroyed()) win.webContents.send('shortcut-command', command);
+  });
+  ipcMain.handle('shortcut-info', event => {
+    if (event.sender !== win.webContents) throw new Error('Invalid caller');
+    return shortcutBindings;
+  });
+  startBridge();
+  win.loadFile('index.html');
+  startRaycastServer(path.join(__dirname,'.runtime','remote.sock'),async (command,options)=>{
+    const result=await request({action:'command',command},options);
+    win?.webContents.send('bridge-event',{event:'command-result',...result});
+    return result;
+  }).then(server=>{raycastServer=server;}).catch(()=>{win?.webContents.send('bridge-event',{event:'raycast-error',message:'Raycast endpoint could not start. Close duplicate remote instances and reopen the app.'});});
+});
+app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('before-quit', () => {stopping = true; raycastServer?.close(); bridge?.stdin.end(); setTimeout(()=>bridge?.kill(), 1500).unref();});

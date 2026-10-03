@@ -1,0 +1,21 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'"><title>Apple TV Remote</title><link rel="stylesheet" href="style.css"></head><body>
+<main>
+<header><div class="title"><span class="eyebrow">EVOLUTION</span><h1>Apple TV <span>Remote</span></h1></div><span id="badge">Disconnected</span></header>
+<p id="deviceName" class="device-name" hidden></p>
+<section id="setup" class="connection glass" aria-label="Apple TV connection">
+<div class="row device-row"><select id="devices" aria-label="Apple TV"><option value="">Finding Apple TVs…</option></select><button id="scan" title="Discover Apple TVs again">Rescan</button></div>
+<div class="row pairing-row"><select id="protocol" aria-label="Pairing protocol"></select><button id="pair">Pair…</button><button id="connect" class="primary">Connect</button></div>
+<p id="serviceInfo" class="hint"></p>
+<details><summary>Connection help</summary><p class="hint">Keep your Mac and TV on the same network. Wake the TV with its remote, check macOS Local Network permission, or scan the IP address from Apple TV Settings → Network.</p><div class="row"><input id="host" placeholder="Apple TV IPv4 address" aria-label="Apple TV IPv4 address"><button id="scanHost">Scan IP</button></div></details>
+<section id="pairing" hidden><label for="pin">Enter the four-digit PIN shown on your Apple TV</label><div class="row"><input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="Pairing PIN"><button id="finishPair" class="primary">Confirm PIN</button><button id="cancelPair">Cancel</button></div></section>
+</section>
+<p id="status" role="status" aria-live="polite">Scanning your network…</p>
+<section class="remote glass" aria-label="Apple TV remote">
+<div class="pad-shell"><section class="pad" aria-label="Directional controls"><button data-command="up" class="up" aria-label="Up">⌃</button><button data-command="left" class="left" aria-label="Left">‹</button><button data-command="select" class="select"><span class="select-dot"></span><span>Select</span></button><button data-command="right" class="right" aria-label="Right">›</button><button data-command="down" class="down" aria-label="Down">⌄</button></section></div>
+<div class="actions"><button data-command="menu" title="Escape"><span class="control-icon" aria-hidden="true">‹</span><span>Back</span></button><button data-command="home" title="H"><span class="control-icon home-icon" aria-hidden="true">⌂</span><span>Home</span></button><button data-command="play_pause" title="Space"><span class="control-icon play-icon" aria-hidden="true">▶ Ⅱ</span><span>Play / Pause</span></button></div>
+<div id="volume" class="row volume" hidden><span class="volume-label">Volume</span><button data-command="volume_down" aria-label="Volume down">−</button><button data-command="volume_up" aria-label="Volume up">+</button></div>
+</section>
+<div class="keyboard-guide"><span><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> Navigate</span><span><kbd>↵</kbd> Select</span><span><kbd>esc</kbd> Back</span><span><kbd>H</kbd> Home</span><span><kbd>space</kbd> Play</span></div>
+<details id="shortcutHelp" class="shortcut-help"><summary>Background shortcuts <span id="shortcutStatus"></span></summary><p class="hint">Hold Control + Option + Command, then press the key below. Works while this app is running, even in another app.</p><div id="shortcutList"></div></details>
+<footer><p class="hint">Session pairing · Pair again after quitting</p><button id="disconnect" class="quiet">Disconnect</button></footer>
+</main><script src="command-queue.js"></script><script src="renderer.js"></script></body></html>
