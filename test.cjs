@@ -21,13 +21,15 @@ test('genuine disconnect discards unsent taps and ignores stale response',async(
   const first=q.enqueue('volume_down'),second=q.enqueue('volume_down');q.cancel();release({sent:'volume_down'});
   assert.equal(await first,null);assert.equal(await second,null);assert.deepEqual(sent,['volume_down']);
 });
-test('preferences validate unique shortcuts and colors and match exact modifiers',()=>{
+test('preferences validate unique shortcuts and preset themes and match exact modifiers',()=>{
   const prefs=Preferences.normalize({});
   assert.equal(Preferences.match({key:'ArrowUp'},prefs),'up');
   assert.equal(Preferences.match({key:'ArrowUp',ctrlKey:true},prefs),null);
   assert.equal(Preferences.match({key:'ArrowUp',repeat:true},prefs),null);
   assert.throws(()=>Preferences.normalize({shortcuts:{up:'H'}}),/unique/);
-  assert.throws(()=>Preferences.normalize({colors:{start:'red'}}),/valid/);
+  assert.throws(()=>Preferences.normalize({theme:'custom'}),/available/);
+  assert.equal(Preferences.normalize({colors:{start:'#ffffff'},shortcuts:{home:'Ctrl+K'}}).theme,'midnight');
+  assert.equal(Preferences.normalize({theme:'ocean'}).theme,'ocean');
   assert.equal(Preferences.normalize({shortcuts:{up:'Ctrl+K'}}).shortcuts.up,'Ctrl+K');
   assert.equal(Preferences.fromEvent({key:'k',ctrlKey:true}),'Ctrl+K');
 });
@@ -35,15 +37,16 @@ const vm=require('node:vm');
 function rendererHarness() {
   const elements=new Map(),buttons=new Map();let event,keydown,focused=true;
   class Element {
-    constructor(id=''){this.id=id;this.value='';this.children=[];this.disabled=false;this.hidden=false;this.textContent='';this.dataset={};this.classList={toggle(){}};}
+    constructor(id=''){this.id=id;this.value='';this.children=[];this.disabled=false;this.hidden=false;this.textContent='';this.dataset={};this.classList={toggle(){}};this.style={setProperty(){}};this.attributes={};}
     replaceChildren(){this.children=[];this.value='';}
     append(...children){this.children.push(...children);if(['devices','protocol'].includes(this.id) && !this.value)this.value=children[0]?.value||'';}
+    setAttribute(name,value){this.attributes[name]=value;}
     focus(){}
     addEventListener(){}
     showModal(){this.open=true;}
     close(){this.open=false;}
   }
-  const ids=['badge','devices','protocol','scan','scanHost','host','pair','connect','finishPair','cancelPair','disconnect','volume','pairing','serviceInfo','pin','status','setup','deviceName','shortcutList','settings','settingsButton','closeSettings','resetSettings','settingsStatus',...Object.keys(Preferences.defaults.colors).map(name=>'color-'+name)];
+  const ids=['badge','devices','protocol','scan','scanHost','host','pair','connect','finishPair','cancelPair','disconnect','volume','pairing','serviceInfo','pin','status','setup','deviceName','shortcutList','settings','settingsButton','closeSettings','resetSettings','settingsStatus','themeList'];
   for(const id of ids)elements.set(id,new Element(id));
   for(const cmd of ['up','down','left','right','select','menu','home','play_pause','volume_up','volume_down']){const b=new Element();b.dataset.command=cmd;buttons.set(cmd,b);}
   const caps=Object.fromEntries([...buttons.keys()].map(c=>[c,'Available']));
@@ -61,18 +64,6 @@ test('connected UI hides setup; command errors retain connection and rapid volum
   assert.deepEqual(h.sent,['volume_down','volume_down','volume_down']);assert.equal(h.elements.get('badge').textContent,'Connected');assert.equal(h.buttons.get('volume_down').disabled,false);
   h.disconnect();assert.equal(h.elements.get('badge').textContent,'Disconnected');assert.equal(h.elements.get('setup').hidden,false);assert.equal(h.elements.get('pair').hidden,true);assert.equal(h.buttons.get('volume_down').disabled,true);
 });
-const os=require('node:os');const path=require('node:path');const net=require('node:net');
-const {startRaycastServer}=require('./raycast-server.cjs');
-test('Raycast socket permits only named actions and is restricted to the owner',async()=>{
-  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'atv-raycast-test-'));const socketPath=path.join(directory,'remote.sock');const sent=[];
-  const server=await startRaycastServer(socketPath,async command=>{sent.push(command);});
-  function send(command){return new Promise((resolve,reject)=>{const socket=net.createConnection(socketPath,()=>socket.write(JSON.stringify({command})+'\n'));let text='';socket.on('data',chunk=>text+=chunk);socket.on('error',reject);socket.on('end',()=>resolve(JSON.parse(text)));});}
-  try {
-    assert.equal((await send('volume_down')).ok,true);assert.equal((await send('turn_off')).ok,false);assert.deepEqual(sent,['volume_down']);
-    assert.equal(fs.statSync(directory).mode&0o777,0o700);assert.equal(fs.statSync(socketPath).mode&0o777,0o600);
-  }finally{await new Promise(resolve=>server.close(resolve));fs.rmSync(directory,{recursive:true,force:true});}
-});
-
 test('keyboard cannot control TV without focus or while editing settings',async()=>{
   const h=rendererHarness();await new Promise(r=>setTimeout(r,10));
   h.focus(false);h.key('ArrowUp');await new Promise(r=>setTimeout(r,5));assert.deepEqual(h.sent,[]);
@@ -80,3 +71,16 @@ test('keyboard cannot control TV without focus or while editing settings',async(
   h.elements.get('closeSettings').onclick();h.key('ArrowUp');await new Promise(r=>setTimeout(r,5));assert.deepEqual(h.sent,['up']);
   const main=fs.readFileSync('main.cjs','utf8');assert.doesNotMatch(main,/globalShortcut/);assert.match(main,/payload.keyboard && !win\?\.isFocused/);
 });
+
+test('theme buttons preview only predefined palettes and keep shortcuts',async()=>{
+  const h=rendererHarness();await new Promise(r=>setTimeout(r,10));
+  h.elements.get('settingsButton').onclick();
+  const buttons=h.elements.get('themeList').children;
+  assert.equal(buttons.length,5);assert.equal(buttons[0].attributes['aria-pressed'],'true');
+  await buttons[1].onclick();
+  assert.equal(h.elements.get('themeList').children[1].attributes['aria-pressed'],'true');
+  assert.equal(h.elements.get('shortcutList').children[6].children[1].textContent,'H');
+  assert.doesNotMatch(fs.readFileSync('index.html','utf8'),/type="color"/);
+});
+
+test('remote has no Raycast control integration',()=>{assert.doesNotMatch(fs.readFileSync('main.cjs','utf8'),/Raycast|remote\.sock|globalShortcut/);assert.doesNotMatch(fs.readFileSync('build_macos.py','utf8'),/raycast/);assert.equal(fs.existsSync('raycast'),false);});

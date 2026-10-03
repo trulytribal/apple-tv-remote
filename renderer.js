@@ -80,7 +80,7 @@ async function command(command, keyboard=false) {
 }
 document.querySelectorAll('[data-command]').forEach(b=>b.onclick=()=>command(b.dataset.command));
 let preferences=RemotePreferences.normalize({}),recording=null;
-function applyColors(){for(const [name,color] of Object.entries(preferences.colors))document.documentElement.style.setProperty('--'+name,color);}
+function applyColors(){for(const [name,color] of Object.entries(RemotePreferences.themes[preferences.theme].colors))document.documentElement.style.setProperty('--'+name,color);}
 function renderSettings(){
   $('shortcutList').replaceChildren();
   for(const [name,label] of Object.entries(RemotePreferences.labels)){
@@ -90,7 +90,16 @@ function renderSettings(){
     button.onclick=()=>{recording=name;button.textContent='Press keys…';$('settingsStatus').textContent='Press a new shortcut. Escape cancels recording.';};
     row.append(text,button);$('shortcutList').append(row);
   }
-  for(const [name,color] of Object.entries(preferences.colors))$('color-'+name).value=color;
+  $('themeList').replaceChildren();
+  for(const [id,theme] of Object.entries(RemotePreferences.themes)){
+    const button=document.createElement('button');button.className='theme-option';
+    button.setAttribute('aria-pressed',String(preferences.theme===id));
+    const swatch=document.createElement('span');swatch.className='theme-swatch';swatch.setAttribute('aria-hidden','true');
+    for(const [name,color] of Object.entries(theme.colors))swatch.style.setProperty('--'+name,color);
+    const label=document.createElement('span');label.textContent=theme.label+(id==='midnight'?' · original':'');
+    button.append(swatch,label);button.onclick=async()=>{preferences.theme=id;applyColors();renderSettings();await saveSettings();};
+    $('themeList').append(button);
+  }
   document.querySelectorAll('[data-command]').forEach(b=>b.title=RemotePreferences.display(preferences.shortcuts[b.dataset.command]));
 }
 async function saveSettings(){try{preferences=await window.remote.savePreferences(preferences);$('settingsStatus').textContent='Saved';}catch(e){$('settingsStatus').textContent=e.message;}}
@@ -98,7 +107,6 @@ $('settingsButton').onclick=()=>{recording=null;queue.cancel();renderSettings();
 $('closeSettings').onclick=()=>{recording=null;$('settings').close();};
 $('settings').addEventListener('cancel',()=>{recording=null;});
 $('resetSettings').onclick=async()=>{preferences=RemotePreferences.normalize({});recording=null;applyColors();renderSettings();await saveSettings();};
-for(const name of Object.keys(preferences.colors))$('color-'+name).oninput=async e=>{preferences.colors[name]=e.target.value;applyColors();await saveSettings();};
 document.addEventListener('keydown',e=>{
   if(!document.hasFocus())return;
   if($('settings').open){
@@ -115,5 +123,5 @@ document.addEventListener('keydown',e=>{
 });
 window.addEventListener('blur',()=>queue.cancel());
 window.remote.preferences().then(value=>{preferences=RemotePreferences.normalize(value);applyColors();renderSettings();}).catch(()=>status('Could not load preferences. Defaults are active.',true));
-window.remote.onEvent(msg=>{if(msg.event==='command-result' && connected){caps=msg.capabilities;status(msg.sent.startsWith('volume_') ? 'Volume adjusted' : '');update();}if(msg.event==='raycast-error')status(msg.message,true);if(msg.event==='disconnected'){queue.cancel();connected=false;caps={};update();status(msg.message,true);}});
+window.remote.onEvent(msg=>{if(msg.event==='command-result' && connected){caps=msg.capabilities;status(msg.sent.startsWith('volume_') ? 'Volume adjusted' : '');update();}if(msg.event==='disconnected'){queue.cancel();connected=false;caps={};update();status(msg.message,true);}});
 update();scan();

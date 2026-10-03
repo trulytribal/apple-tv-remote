@@ -7,8 +7,7 @@ const fs = require('node:fs');
 const {normalize} = require('./preferences.js');
 let preferences;
 function readPreferences(){try{return normalize(JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'preferences.json'),'utf8')));}catch{return normalize({});}}
-const {startRaycastServer} = require('./raycast-server.cjs');
-let raycastServer, commandTail=Promise.resolve();
+let commandTail=Promise.resolve();
 
 let win, bridge, nextId = 0;
 const pending = new Map();
@@ -86,11 +85,7 @@ if(ownsInstance)app.whenReady().then(() => {
   });
   startBridge();
   win.loadFile(path.join(__dirname,'index.html'));
-  startRaycastServer(path.join(backendRoot,'.runtime','remote.sock'),async (command,options)=>{
-    const result=await request({action:'command',command},options);
-    win?.webContents.send('bridge-event',{event:'command-result',...result});
-    return result;
-  }).then(server=>{raycastServer=server;}).catch(()=>{win?.webContents.send('bridge-event',{event:'raycast-error',message:'Raycast endpoint could not start. Close duplicate remote instances and reopen the app.'});});
+
 });
 app.on('window-all-closed', () => app.quit());
-app.on('before-quit', () => {stopping = true; raycastServer?.close(); bridge?.stdin.end(); setTimeout(()=>bridge?.kill(), 1500).unref();});
+app.on('before-quit', () => {stopping = true; bridge?.stdin.end(); setTimeout(()=>bridge?.kill(), 1500).unref();});
