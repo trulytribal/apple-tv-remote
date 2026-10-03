@@ -62,12 +62,12 @@ $('finishPair').onclick=async()=>{const pin=$('pin').value;$('pin').value='';if(
 $('pin').onkeydown=e=>{if(e.key==='Enter')$('finishPair').click();};
 $('cancelPair').onclick=async()=>{await run({action:'cancel_pair'});pairing=false;$('pin').value='';update();status('Pairing cancelled.');};
 $('disconnect').onclick=async()=>{queue.cancel();await run({action:'disconnect'});connected=false;caps={};update();status('Disconnected. Pairing credentials remain in memory until you quit.');};
-const queue = new CommandQueue(command => window.remote.request({action:'command',command}), count => {pendingCommands=count;});
-async function command(command) {
+const queue = new CommandQueue(payload => window.remote.request({action:'command',...payload}), count => {pendingCommands=count;});
+async function command(command, keyboard=false) {
   const button=document.querySelector(`[data-command="${command}"]`);
   if(!button || button.disabled)return;
   try {
-    const result=await queue.enqueue(command);
+    const result=await queue.enqueue({command,keyboard});
     if(!result || !connected)return;
     caps=result.capabilities;
     status(command.startsWith('volume_') ? (pendingCommands ? `Adjusting volume · ${pendingCommands} queued` : 'Volume adjusted') : '');
@@ -79,19 +79,41 @@ async function command(command) {
   }
 }
 document.querySelectorAll('[data-command]').forEach(b=>b.onclick=()=>command(b.dataset.command));
-document.addEventListener('keydown',e=>{if(e.target.closest('input,select') || (e.target.closest('button') && ['Enter',' '].includes(e.key)) || e.metaKey || e.ctrlKey || e.altKey || e.repeat)return;const map={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',Enter:'select',Escape:'menu',' ':'play_pause',h:'home',H:'home'};if(map[e.key]){e.preventDefault();command(map[e.key]);}});
-window.remote.onShortcut(key => {if(connected)command(key); else status('Connect to your Apple TV to use background shortcuts.',true);});
-window.remote.shortcuts().then(bindings => {
-  const failed=bindings.filter(b=>!b.registered);
-  $('shortcutStatus').textContent=failed.length ? `· ${failed.length} unavailable` : '· active';
-  $('shortcutStatus').classList.toggle('error',!!failed.length);
-  for(const b of bindings) {
+let preferences=RemotePreferences.normalize({}),recording=null;
+function applyColors(){for(const [name,color] of Object.entries(preferences.colors))document.documentElement.style.setProperty('--'+name,color);}
+function renderSettings(){
+  $('shortcutList').replaceChildren();
+  for(const [name,label] of Object.entries(RemotePreferences.labels)){
     const row=document.createElement('div');row.className='shortcut-binding';
-    const label=document.createElement('span');label.textContent=b.label;
-    const key=document.createElement('kbd');key.textContent=b.display + (b.registered ? '' : ' · conflict');
-    row.append(label,key);$('shortcutList').append(row);
+    const text=document.createElement('span');text.textContent=label;
+    const button=document.createElement('button');button.textContent=RemotePreferences.display(preferences.shortcuts[name]);
+    button.onclick=()=>{recording=name;button.textContent='Press keys…';$('settingsStatus').textContent='Press a new shortcut. Escape cancels recording.';};
+    row.append(text,button);$('shortcutList').append(row);
   }
-  if(failed.length){$('shortcutHelp').open=true;status('Some background shortcuts could not register. Another app may be using them.',true);}
-}).catch(()=>{$('shortcutStatus').textContent='· unavailable';});
+  for(const [name,color] of Object.entries(preferences.colors))$('color-'+name).value=color;
+  document.querySelectorAll('[data-command]').forEach(b=>b.title=RemotePreferences.display(preferences.shortcuts[b.dataset.command]));
+}
+async function saveSettings(){try{preferences=await window.remote.savePreferences(preferences);$('settingsStatus').textContent='Saved';}catch(e){$('settingsStatus').textContent=e.message;}}
+$('settingsButton').onclick=()=>{recording=null;queue.cancel();renderSettings();$('settings').showModal();};
+$('closeSettings').onclick=()=>{recording=null;$('settings').close();};
+$('settings').addEventListener('cancel',()=>{recording=null;});
+$('resetSettings').onclick=async()=>{preferences=RemotePreferences.normalize({});recording=null;applyColors();renderSettings();await saveSettings();};
+for(const name of Object.keys(preferences.colors))$('color-'+name).oninput=async e=>{preferences.colors[name]=e.target.value;applyColors();await saveSettings();};
+document.addEventListener('keydown',e=>{
+  if(!document.hasFocus())return;
+  if($('settings').open){
+    if(!recording)return;
+    e.preventDefault();e.stopPropagation();
+    if(e.key==='Escape'){recording=null;renderSettings();$('settingsStatus').textContent='Recording cancelled.';return;}
+    const key=RemotePreferences.fromEvent(e);if(!key || e.repeat)return;
+    try{const candidate=RemotePreferences.normalize({...preferences,shortcuts:{...preferences.shortcuts,[recording]:key}});preferences=candidate;recording=null;renderSettings();saveSettings();}catch(error){$('settingsStatus').textContent=error.message;}
+    return;
+  }
+  if(e.target.closest('input,select,textarea,[contenteditable]') || (e.target.closest('button') && ['Enter',' '].includes(e.key)))return;
+  const key=RemotePreferences.match(e,preferences);
+  if(key){e.preventDefault();command(key,true);}
+});
+window.addEventListener('blur',()=>queue.cancel());
+window.remote.preferences().then(value=>{preferences=RemotePreferences.normalize(value);applyColors();renderSettings();}).catch(()=>status('Could not load preferences. Defaults are active.',true));
 window.remote.onEvent(msg=>{if(msg.event==='command-result' && connected){caps=msg.capabilities;status(msg.sent.startsWith('volume_') ? 'Volume adjusted' : '');update();}if(msg.event==='raycast-error')status(msg.message,true);if(msg.event==='disconnected'){queue.cancel();connected=false;caps={};update();status(msg.message,true);}});
 update();scan();

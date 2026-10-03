@@ -1,6 +1,6 @@
 {
   "name": "evolution-apple-tv-remote",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "description": "Minimal Mac Apple TV remote",
   "main": "main.cjs",

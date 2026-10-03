@@ -1,12 +1,15 @@
-const {app, BrowserWindow, ipcMain, dialog, globalShortcut} = require('electron');
+const {app, BrowserWindow, ipcMain, dialog} = require('electron');
 const {spawn} = require('node:child_process');
 const readline = require('node:readline');
 const path = require('node:path');
 const backendRoot = require('node:fs').existsSync(path.join(__dirname,'backend-root.json')) ? require('./backend-root.json').path : __dirname;
-const {registerShortcuts} = require('./shortcuts.cjs');
+const fs = require('node:fs');
+const {normalize} = require('./preferences.js');
+let preferences;
+function readPreferences(){try{return normalize(JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'preferences.json'),'utf8')));}catch{return normalize({});}}
 const {startRaycastServer} = require('./raycast-server.cjs');
 let raycastServer, commandTail=Promise.resolve();
-let shortcutBindings = [];
+
 let win, bridge, nextId = 0;
 const pending = new Map();
 let stopping = false;
@@ -16,6 +19,7 @@ function request(payload, options = {}) {
     if(options.signal?.aborted || (options.deadline !== undefined && Date.now() >= options.deadline)) {
       throw new Error('Command expired in the queue. No command was sent.');
     }
+    if(payload.keyboard && !win?.isFocused())throw new Error('Remote lost focus. No keyboard command was sent.');
     options.onDispatch?.();
     return rawRequest(payload);
   });
@@ -64,14 +68,21 @@ if(ownsInstance)app.whenReady().then(() => {
       const answer = await dialog.showMessageBox(win, {type:'question', buttons:['Cancel','Pair Apple TV'], defaultId:0, cancelId:0, message:'Allow this Mac to control the selected Apple TV?', detail:'Pairing grants remote access on the Apple TV. This quick version keeps credentials only until you quit. You can revoke the grant in Apple TV Settings > Remotes and Devices > Remote App and Devices.'});
       if (answer.response !== 1) return {cancelled:true};
     }
+    if(payload.keyboard && !win.isFocused())throw new Error('Focus the remote to use keyboard controls.');
     return request(payload);
   });
-  shortcutBindings = registerShortcuts(globalShortcut, command => {
-    if (win && !win.isDestroyed()) win.webContents.send('shortcut-command', command);
+  preferences=readPreferences();
+  ipcMain.handle('preferences-get', event => {
+    if(event.sender!==win.webContents || event.senderFrame!==win.webContents.mainFrame)throw new Error('Invalid caller');
+    return preferences;
   });
-  ipcMain.handle('shortcut-info', event => {
-    if (event.sender !== win.webContents) throw new Error('Invalid caller');
-    return shortcutBindings;
+  ipcMain.handle('preferences-save', (event, value) => {
+    if(event.sender!==win.webContents || event.senderFrame!==win.webContents.mainFrame)throw new Error('Invalid caller');
+    const next=normalize(value),directory=app.getPath('userData');
+    fs.mkdirSync(directory,{recursive:true});
+    const destination=path.join(directory,'preferences.json');
+    fs.writeFileSync(destination+'.tmp',JSON.stringify(next),{mode:0o600});
+    fs.renameSync(destination+'.tmp',destination);preferences=next;return preferences;
   });
   startBridge();
   win.loadFile(path.join(__dirname,'index.html'));
@@ -82,5 +93,4 @@ if(ownsInstance)app.whenReady().then(() => {
   }).then(server=>{raycastServer=server;}).catch(()=>{win?.webContents.send('bridge-event',{event:'raycast-error',message:'Raycast endpoint could not start. Close duplicate remote instances and reopen the app.'});});
 });
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => globalShortcut.unregisterAll());
 app.on('before-quit', () => {stopping = true; raycastServer?.close(); bridge?.stdin.end(); setTimeout(()=>bridge?.kill(), 1500).unref();});

@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'"><title>Apple TV Remote</title><link rel="stylesheet" href="style.css"></head><body>
 <main>
-<header><div class="title"><span class="eyebrow">EVOLUTION</span><h1>Apple TV <span>Remote</span></h1></div><span id="badge">Disconnected</span></header>
+<header><div class="title"><span class="eyebrow">EVOLUTION</span><h1>Apple TV <span>Remote</span></h1></div><div class="header-controls"><span id="badge">Disconnected</span><button id="settingsButton" aria-label="Controls and colors" title="Controls and colors">⚙</button></div></header>
 <p id="deviceName" class="device-name" hidden></p>
 <section id="setup" class="connection glass" aria-label="Apple TV connection">
 <div class="row device-row"><select id="devices" aria-label="Apple TV"><option value="">Finding Apple TVs…</option></select><button id="scan" title="Discover Apple TVs again">Rescan</button></div>
@@ -15,7 +15,8 @@
 <div class="actions"><button data-command="menu" title="Escape"><span class="control-icon" aria-hidden="true">‹</span><span>Back</span></button><button data-command="home" title="H"><span class="control-icon home-icon" aria-hidden="true">⌂</span><span>Home</span></button><button data-command="play_pause" title="Space"><span class="control-icon play-icon" aria-hidden="true">▶ Ⅱ</span><span>Play / Pause</span></button></div>
 <div id="volume" class="row volume" hidden><span class="volume-label">Volume</span><button data-command="volume_down" aria-label="Volume down">−</button><button data-command="volume_up" aria-label="Volume up">+</button></div>
 </section>
-<div class="keyboard-guide"><span><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> Navigate</span><span><kbd>↵</kbd> Select</span><span><kbd>esc</kbd> Back</span><span><kbd>H</kbd> Home</span><span><kbd>space</kbd> Play</span></div>
-<details id="shortcutHelp" class="shortcut-help"><summary>Background shortcuts <span id="shortcutStatus"></span></summary><p class="hint">Hold Control + Option + Command, then press the key below. Works while this app is running, even in another app.</p><div id="shortcutList"></div></details>
+<p class="keyboard-guide">Keyboard controls work while this window is in the foreground. Customize them with ⚙.</p>
+<dialog id="settings" class="glass"><div class="settings-heading"><h2>Controls & colors</h2><button id="closeSettings" aria-label="Close settings">✕</button></div><h3>Keyboard shortcuts</h3><p class="hint">Click a shortcut, then press your new keys. Controls only work while the remote is in the foreground. Raycast hotkeys are configured separately in Raycast.</p><div id="shortcutList"></div><h3>Gradient colors</h3><div class="color-options">
+<label>Blue glow<input id="color-glowBlue" type="color"></label><label>Violet glow<input id="color-glowPurple" type="color"></label><label>Top<input id="color-start" type="color"></label><label>Middle<input id="color-middle" type="color"></label><label>Bottom<input id="color-end" type="color"></label></div><div class="settings-bottom"><button id="resetSettings">Reset defaults</button><span id="settingsStatus" role="status" aria-live="polite"></span></div></dialog>
 <footer><p class="hint">Session pairing · Pair again after quitting</p><button id="disconnect" class="quiet">Disconnect</button></footer>
-</main><script src="command-queue.js"></script><script src="renderer.js"></script></body></html>
+</main><script src="command-queue.js"></script><script src="preferences.js"></script><script src="renderer.js"></script></body></html>

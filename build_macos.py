@@ -26,7 +26,7 @@ subprocess.run(['/usr/bin/ditto', str(source), str(bundle)], check=True)
 resources = bundle / 'Contents/Resources'
 app = resources / 'app'
 app.mkdir()
-files = ['package.json','main.cjs','preload.cjs','index.html','renderer.js','style.css','command-queue.js','shortcuts.cjs','raycast-server.cjs','bridge.py']
+files = ['package.json','main.cjs','preload.cjs','index.html','renderer.js','style.css','command-queue.js','preferences.js','raycast-server.cjs','bridge.py']
 for name in files:
     shutil.copy2(root / name, app / name)
 (app / 'backend-root.json').write_text(json.dumps({'path': str(root)}) + '\n')

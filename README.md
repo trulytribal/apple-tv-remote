@@ -10,7 +10,7 @@ npm start
 
 Select your Apple TV. Click Pair and approve the access grant, then enter the PIN shown on the TV. Pair Companion first for navigation. Click Connect. AirPlay pairing can add playback controls. Pairing credentials stay in memory and are never logged or saved. Pair again after quitting. The Apple TV can retain its remote grant; revoke it under Settings > Remotes and Devices > Remote App and Devices.
 
-Arrow keys navigate, Enter selects, Esc goes back, H opens Home, and Space plays or pauses. Volume buttons appear only when pyatv reports support and availability. No power controls are included. This version supports modern on-TV PIN pairing. Legacy DMAP pairing is not implemented.
+Keyboard controls work only while the remote window is in the foreground. Arrow keys navigate, Enter selects, Esc goes back, H opens Home, and Space plays or pauses. Use the gear icon to record custom shortcuts and choose gradient colors. Preferences save locally and survive restarts; Reset defaults restores the original shortcuts and palette. Settings and text inputs do not send keyboard commands to the TV. Volume buttons appear only when pyatv reports support and availability. No power controls are included. This version supports modern on-TV PIN pairing. Legacy DMAP pairing is not implemented.
 
 Both devices must be on the same local network. Wake the TV with its physical remote if needed. If multicast discovery fails, use Scan IP with the TV's address from Settings > Network. If macOS asks for Local Network permission, approve it yourself for discovery to work.
 
@@ -50,7 +50,7 @@ The local app is installed at `~/Applications/Apple TV Remote.app`. Search Apple
 
 This Mac-only local bundle includes Electron and a snapshot of the app code. It uses this project's `.venv` and the installed Python 3.13 runtime. Keep this project folder in place. TV credentials are still session-only; pairing is required after quitting.
 
-Git records the source history locally. `v0.1.0` is the pre-installation baseline, `v0.2.0` adds this installer, and `v0.2.1` fixes packaged bridge startup. No remote repository or push was created.
+Git records the source history locally. `v0.1.0` is the pre-installation baseline, `v0.2.0` adds this installer, and `v0.2.1` fixes packaged bridge startup. The private repository is https://github.com/trulytribal/apple-tv-remote. `v0.3.0` adds foreground-only keyboard controls, shortcut customization, and saved gradient colors.
 
 For a future release, edit the source, run `npm test`, then:
 
@@ -59,7 +59,8 @@ npm version patch --no-git-tag-version
 npm run install:mac
 git add .
 git commit -m "Describe the change"
-git tag v0.2.2
+git tag v0.3.1
+git push origin main --tags
 ```
 
 Use the version that `npm version` prints for the Git tag. `patch` bumps fixes, `minor` bumps new features, and `major` bumps breaking changes. The installer preserves the previous installed bundle under `dist/installed-backup-VERSION` and builds each release under `dist/VERSION`. Quit and reopen the app to load an installed update. Check source history with `git log --oneline` and compare releases with `git diff v0.1.0 v0.2.0`.
