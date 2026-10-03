@@ -2,6 +2,7 @@ const {app, BrowserWindow, ipcMain, dialog, globalShortcut} = require('electron'
 const {spawn} = require('node:child_process');
 const readline = require('node:readline');
 const path = require('node:path');
+const backendRoot = app.isPackaged ? require('./backend-root.json').path : __dirname;
 const {registerShortcuts} = require('./shortcuts.cjs');
 const {startRaycastServer} = require('./raycast-server.cjs');
 let raycastServer, commandTail=Promise.resolve();
@@ -31,7 +32,7 @@ function rawRequest(payload) {
   });
 }
 function startBridge() {
-  bridge = spawn(path.join(__dirname, '.venv/bin/python'), ['-u', path.join(__dirname, 'bridge.py')], {cwd: __dirname, stdio: ['pipe', 'pipe', 'pipe']});
+  bridge = spawn(path.join(backendRoot, '.venv/bin/python'), ['-u', path.join(__dirname, 'bridge.py')], {cwd: backendRoot, stdio: ['pipe', 'pipe', 'pipe']});
   readline.createInterface({input: bridge.stdout}).on('line', line => {
     let msg; try {msg = JSON.parse(line);} catch {return;}
     if (msg.event) {win?.webContents.send('bridge-event', msg); return;}
@@ -73,8 +74,8 @@ if(ownsInstance)app.whenReady().then(() => {
     return shortcutBindings;
   });
   startBridge();
-  win.loadFile('index.html');
-  startRaycastServer(path.join(__dirname,'.runtime','remote.sock'),async (command,options)=>{
+  win.loadFile(path.join(__dirname,'index.html'));
+  startRaycastServer(path.join(backendRoot,'.runtime','remote.sock'),async (command,options)=>{
     const result=await request({action:'command',command},options);
     win?.webContents.send('bridge-event',{event:'command-result',...result});
     return result;

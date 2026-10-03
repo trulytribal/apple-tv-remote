@@ -43,3 +43,23 @@ Run the client checks without opening sockets or contacting a TV:
 .venv/bin/python -B -m unittest test_raycast_client.py
 node --test test_raycast_server.cjs
 ```
+
+## Installed Mac app and versions
+
+The local app is installed at `~/Applications/Apple TV Remote.app`. Search Apple TV Remote in Raycast and press Enter. The five Raycast control scripts stay separate and control the same running app. Assign Raycast hotkeys to those scripts; avoid assigning the same key combination as the app's built-in shortcuts.
+
+This Mac-only local bundle includes Electron and a snapshot of the app code. It uses this project's `.venv` and the installed Python 3.13 runtime. Keep this project folder in place. TV credentials are still session-only; pairing is required after quitting.
+
+Git records the source history locally. `v0.1.0` is the pre-installation baseline, and `v0.2.0` adds this installer. No remote repository or push was created.
+
+For a future release, edit the source, run `npm test`, then:
+
+```sh
+npm version patch --no-git-tag-version
+npm run install:mac
+git add .
+git commit -m "Describe the change"
+git tag v0.2.1
+```
+
+Use the version that `npm version` prints for the Git tag. `patch` bumps fixes, `minor` bumps new features, and `major` bumps breaking changes. The installer preserves the previous installed bundle under `dist/installed-backup-VERSION` and builds each release under `dist/VERSION`. Quit and reopen the app to load an installed update. Check source history with `git log --oneline` and compare releases with `git diff v0.1.0 v0.2.0`.
