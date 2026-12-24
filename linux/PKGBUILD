@@ -13,8 +13,8 @@ conflicts=('apple-tv-remote')
 options=('!strip' '!debug')
 source_x86_64=("$url/releases/download/v$pkgver/apple-tv-remote-$pkgver-linux-x64.tar.gz")
 source_aarch64=("$url/releases/download/v$pkgver/apple-tv-remote-$pkgver-linux-arm64.tar.gz")
-sha256sums_x86_64=('SKIP')
-sha256sums_aarch64=('SKIP')
+sha256sums_x86_64=('ff631b7dfcfbefc493826d658f0d2c9520d4b6bb34c89f2691d9f2eeb5486a98')
+sha256sums_aarch64=('ceb76c8bac6c96851f75095c2106cf8ac95dafe36c921ad42e1155bd1656c9e2')
 
 package() {
   local target=x64
