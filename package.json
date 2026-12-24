@@ -16,5 +16,6 @@
   "devDependencies": {
     "electron": "44.5.1"
   },
-  "productName": "Apple TV Remote"
+  "productName": "Apple TV Remote",
+  "license": "MIT"
 }

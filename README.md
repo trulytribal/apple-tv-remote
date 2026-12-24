@@ -86,4 +86,8 @@ The tests use a simulated Apple TV, so you don't need a real one. `npm run insta
 - No power control.
 - Older Apple TVs that use the legacy DMAP pairing method are not supported.
 
+## License
+
+[MIT](LICENSE)
+
 This project is not affiliated with Apple. Apple TV is a trademark of Apple Inc.
