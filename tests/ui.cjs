@@ -56,6 +56,10 @@ async function run() {
   await click('#closeSettings');
   assert.deepEqual(await press('Return'), ['select'], 'Enter selects after closing settings');
   assert.equal(await js('settings.open'), false, 'Enter does not reopen settings');
+  await click('#settingsButton');
+  await press('Escape');
+  assert.equal(await js('settings.open'), false, 'Escape closes settings');
+  assert.deepEqual(await press('Return'), ['select'], 'Enter selects after escaping settings');
   console.log('ui-test: keyboard controls pass');
 }
 

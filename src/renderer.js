@@ -126,7 +126,7 @@ $('pairing').onsubmit = e => {e.preventDefault(); finishPair();};
 $('pin').oninput = () => {$('pin').value = $('pin').value.replace(/\D/g, ''); if ($('pin').value.length === 4) finishPair();};
 $('cancelPair').onclick = async () => {await run({action:'cancel_pair'}); pairing = false; $('pin').value = ''; update(); status('Pairing cancelled.');};
 $('disconnect').onclick = async () => {
-  $('settings').close(); queue.cancel();
+  closeSettings(); queue.cancel();
   await run({action:'disconnect'});
   showConnection({}); status('Disconnected');
 };
@@ -193,10 +193,13 @@ function openSettings() {
 }
 $('settingsButton').onclick = openSettings;
 $('setupSettings').onclick = openSettings;
-$('closeSettings').onclick = () => {recording = null; $('settings').close();};
-$('settings').addEventListener('cancel', () => {recording = null;});
-// Closing returns focus to the settings button, which would capture the next Enter.
-$('settings').addEventListener('close', () => document.activeElement?.blur());
+function closeSettings() {
+  recording = null; $('settings').close();
+  // Closing returns focus to the settings button, which would capture the next Enter.
+  document.activeElement?.blur();
+}
+$('closeSettings').onclick = closeSettings;
+$('settings').addEventListener('cancel', e => {e.preventDefault(); closeSettings();});
 $('resetSettings').onclick = async () => {preferences = RemotePreferences.normalize({}); recording = null; applyColors(); renderSettings(); await saveSettings();};
 
 document.addEventListener('keydown', e => {
