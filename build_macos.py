@@ -32,12 +32,14 @@ for name in files:
 (app / 'backend-root.json').write_text(json.dumps({'path': str(root)}) + '\n')
 (resources / 'evolution-local-install.json').write_text(json.dumps({'project':str(root),'version':version})+'\n')
 (resources / 'default_app.asar').unlink(missing_ok=True)
+(resources / 'electron.icns').unlink(missing_ok=True)
+shutil.copy2(root / 'icon.icns', resources / 'icon.icns')
 plist_path = bundle / 'Contents/Info.plist'
 with plist_path.open('rb') as stream:
     plist = plistlib.load(stream)
 (bundle / 'Contents/MacOS/Electron').rename(bundle / 'Contents/MacOS/Apple TV Remote')
 plist.pop('ElectronAsarIntegrity', None)
-plist.update(CFBundleExecutable='Apple TV Remote', CFBundleDisplayName='Apple TV Remote', CFBundleName='Apple TV Remote', CFBundleIdentifier='com.evolution.apple-tv-remote', CFBundleShortVersionString=version, CFBundleVersion=version, NSLocalNetworkUsageDescription='Discover and control your Apple TV on the local network.')
+plist.update(CFBundleExecutable='Apple TV Remote', CFBundleIconFile='icon.icns', CFBundleDisplayName='Apple TV Remote', CFBundleName='Apple TV Remote', CFBundleIdentifier='com.evolution.apple-tv-remote', CFBundleShortVersionString=version, CFBundleVersion=version, NSLocalNetworkUsageDescription='Discover and control your Apple TV on the local network.')
 with plist_path.open('wb') as stream:
     plistlib.dump(plist, stream)
 for helper in (bundle / 'Contents/Frameworks').glob('*.app/Contents/Info.plist'):

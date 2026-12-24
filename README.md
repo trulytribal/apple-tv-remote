@@ -51,3 +51,5 @@ git push origin main --tags
 Use the version that `npm version` prints for the Git tag. `patch` bumps fixes, `minor` bumps new features, and `major` bumps breaking changes. The installer preserves the previous installed bundle under `dist/installed-backup-VERSION` and builds each release under `dist/VERSION`. Quit and reopen the app to load an installed update. Check source history with `git log --oneline` and compare releases with `git diff v0.1.0 v0.2.0`.
 
 `v0.3.2` removes the Raycast control integration entirely.
+
+`v0.3.3` saves encrypted pairing credentials between launches. `v0.3.4` adds the remote app icon. `icon.svg` is the source; `icon.icns` is the version the installer bundles.
