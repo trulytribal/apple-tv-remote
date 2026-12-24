@@ -1,155 +1,228 @@
 const $ = id => document.getElementById(id);
-let devices = [], connected = false, busy = false, caps = {}, pairing = false, pendingCommands = 0, needsPairing = false;
+const commandButtons = [...document.querySelectorAll('[data-command]')];
+const commandButton = command => document.querySelector(`[data-command="${command}"]`);
+let devices = [], selectedId = null, connected = false, busy = false, caps = {}, pairing = false, needsPairing = false;
+// The remote shows while the app looks for a known TV. The chooser appears only when a person has to act.
+let choosing = false;
+
 function status(message, error = false) {$('status').textContent = message; $('status').classList.toggle('error', error);}
-function selected() {return devices.find(d => d.id === $('devices').value);}
+function selected() {return devices.find(d => d.id === selectedId);}
+function isPaired(device) {
+  return !!device?.services.some(s => s.enabled && s.paired && ['Companion','MRP','DMAP'].includes(s.protocol));
+}
 function update() {
   const device = selected();
-  const paired = device?.services.some(s => s.protocol === 'Companion' && s.paired) || device?.services.some(s => s.enabled && s.paired && ['MRP','DMAP'].includes(s.protocol));
-  $('setup').hidden = connected;
-  $('deviceName').hidden = !connected;
-  $('deviceName').textContent = device?.name || 'Apple TV';
-  document.body.classList.toggle('is-connected', connected);
-  $('pair').hidden = !!paired && !pairing && !needsPairing;
-  $('protocol').hidden = !!paired && !pairing && !needsPairing;
-  $('serviceInfo').hidden = !!paired;
+  $('remote').hidden = !connected && choosing;
+  $('setup').hidden = connected || !choosing;
+  $('chooser').hidden = pairing;
+  $('advanced').hidden = pairing;
+  $('pairing').hidden = !pairing;
+  $('emptyHelp').hidden = busy || devices.length > 0;
+  $('connect').hidden = !devices.length;
+  $('scan').classList.toggle('primary', !devices.length); $('scan').classList.toggle('plain', devices.length > 0);
+  $('pairOptions').hidden = !device || !$('protocol').value;
+  $('pair').hidden = isPaired(device) && !pairing && !needsPairing;
+  $('deviceName').textContent = connected && device ? device.name : 'Apple TV Remote';
   $('badge').textContent = connected ? 'Connected' : pairing ? 'Pairing' : 'Disconnected';
-  for (const id of ['scan','scanHost','devices','host','protocol']) $(id).disabled = busy || pairing;
+  document.body.classList.toggle('searching', busy && !connected);
+  for (const id of ['scan','scanHost','host','protocol']) $(id).disabled = busy || pairing;
   $('pair').disabled = busy || pairing || !device || !$('protocol').value;
   $('connect').disabled = busy || pairing || !device;
   $('finishPair').disabled = busy; $('cancelPair').disabled = busy;
-  $('disconnect').disabled = busy || !connected;
-  document.querySelectorAll('[data-command]').forEach(b => {const state = caps[b.dataset.command]; b.disabled = busy || !connected || !(state === 'Available' || (state === 'Unknown' && !b.dataset.command.startsWith('volume_')));});
-  $('volume').hidden = !connected || !['volume_up','volume_down'].some(c => caps[c] === 'Available');
-  $('pairing').hidden = !pairing;
+  $('disconnect').hidden = !connected;
+  $('disconnect').disabled = busy;
+  for (const b of commandButtons) {
+    const state = caps[b.dataset.command];
+    b.disabled = busy || !connected || !(state === 'Available' || (state === 'Unknown' && !b.dataset.command.startsWith('volume_')));
+  }
+  $('volume').hidden = connected && !['volume_up','volume_down'].some(c => caps[c] === 'Available');
 }
-function services() {
-  const device = selected();
+function renderDevices() {
+  $('devices').replaceChildren();
+  for (const device of devices) {
+    const row = document.createElement('label'); row.className = 'device';
+    const radio = document.createElement('input'); radio.type = 'radio'; radio.name = 'device'; radio.value = device.id;
+    radio.checked = device.id === selectedId;
+    radio.onchange = () => {selectedId = device.id; needsPairing = false; renderProtocols(); status('');};
+    const text = document.createElement('span');
+    const name = document.createElement('strong'); name.textContent = device.name;
+    const detail = document.createElement('small'); detail.textContent = `${device.model} · ${device.address}`;
+    text.append(name, detail); row.append(radio, text); $('devices').append(row);
+  }
+  renderProtocols();
+}
+function renderProtocols() {
   $('protocol').replaceChildren();
-  const order = ['Companion','AirPlay','MRP','DMAP'];
-  const pairable = (device?.services || []).filter(s => s.enabled && ['Mandatory','Optional'].includes(s.pairing) && s.protocol !== 'DMAP').sort((a,b) => order.indexOf(a.protocol)-order.indexOf(b.protocol));
-  for (const s of pairable) {const o = document.createElement('option');o.value=s.protocol;o.textContent=s.protocol + (s.paired ? ' · paired' : '');$('protocol').append(o);}
-  $('serviceInfo').textContent = device ? `${device.model} · ${device.address}. Pair Companion first for navigation. AirPlay can add playback controls.` : '';
+  const order = ['Companion','AirPlay','MRP'];
+  const pairable = (selected()?.services || [])
+    .filter(s => s.enabled && ['Mandatory','Optional'].includes(s.pairing) && order.includes(s.protocol))
+    .sort((a, b) => order.indexOf(a.protocol) - order.indexOf(b.protocol));
+  for (const s of pairable) {
+    const option = document.createElement('option'); option.value = s.protocol;
+    option.textContent = s.protocol + (s.paired ? ' (paired)' : ''); $('protocol').append(option);
+  }
   update();
 }
+function errorText(error) {return error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');}
 async function run(payload, message) {
   if (busy) return;
-  busy = true;update();if(message)status(message);
+  busy = true; update(); if (message) status(message);
   try {return await window.remote.request(payload);}
-  catch (e) {status(e.message.replace(/^Error invoking remote method '[^']+': Error: /,''),true);return null;}
-  finally {busy=false;update();}
+  catch (e) {status(errorText(e), true); return null;}
+  finally {busy = false; update();}
 }
 async function scan(host) {
-  const previous = $('devices').value;
-  const result = await run({action:'scan',host},'Scanning your network…');
-  if (!result) return;
-  devices=result.devices;$('devices').replaceChildren();
-  for (const d of devices) {const o=document.createElement('option');o.value=d.id;o.textContent=`${d.name} · ${d.address}`;$('devices').append(o);}
-  if (devices.some(d=>d.id===previous)) $('devices').value=previous;
-  else if (previous === '') {
-    const remembered = devices.find(d=>d.services.some(s=>s.enabled && s.paired));
-    if (remembered) $('devices').value=remembered.id;
-  }
-  if (!devices.length) {const o=document.createElement('option');o.value='';o.textContent='No Apple TVs found';$('devices').append(o);}
-  needsPairing=false;
-  services();if (selected()?.services.some(s => s.enabled && s.paired)) {await connect(); return;}status(devices.length ? 'Select your Apple TV, then connect or pair.' : 'No Apple TVs found. Wake the TV, check your network, or use Scan IP.', !devices.length);
+  const result = await run({action:'scan', host}, 'Looking for your Apple TV…');
+  if (!result) {choosing = true; update(); return;}
+  devices = result.devices; needsPairing = false;
+  if (!selected()) selectedId = (devices.find(isPaired) || devices[0])?.id ?? null;
+  renderDevices();
+  if (isPaired(selected())) {await connect(); return;}
+  choosing = true; update();
+  status(devices.length ? 'Choose your Apple TV' : 'No Apple TV found', false);
+}
+function showConnection(result) {
+  connected = !!result.connected; caps = result.capabilities || {};
+  if (!connected) choosing = true;
+  update();
 }
 async function connect() {
   queue.cancel();
-  const result=await run({action:'connect',device:$('devices').value},'Connecting…');
-  if (!result) return;
-  connected=!!result.connected;caps=result.capabilities || {};needsPairing=!!result.needsPairing;
-  if(result.protocol)$('protocol').value=result.protocol;
-  status(needsPairing ? 'Select Pair to set up this Apple TV.' : connected ? `Connected to ${selected()?.name}.` : 'This Apple TV did not offer compatible remote controls.',!connected && !needsPairing);update();
+  const result = await run({action:'connect', device:selectedId}, `Connecting to ${selected()?.name}…`);
+  if (!result) {choosing = true; update(); return;}
+  needsPairing = !!result.needsPairing;
+  if (result.protocol) $('protocol').value = result.protocol;
+  showConnection(result);
+  status(connected ? '' : needsPairing ? 'This Apple TV needs to be paired.' : 'This Apple TV did not offer compatible remote controls.', !connected && !needsPairing);
 }
-$('scan').onclick=()=>scan();$('scanHost').onclick=()=>scan($('host').value.trim());
-$('devices').onchange=async()=>{if(connected)await run({action:'disconnect'});connected=false;caps={};needsPairing=false;services();status('Select Connect or Pair for this Apple TV.');};
-$('connect').onclick=connect;
-$('pair').onclick=async()=>{const result=await run({action:'pair',device:$('devices').value,protocol:$('protocol').value},'Waiting for pairing approval…');pairing=!!result?.pairing;update();if(pairing){status('Look at the Apple TV screen for a PIN.');$('pin').focus();}else if(result?.cancelled)status('Pairing cancelled.');};
-$('finishPair').onclick=async()=>{
-  const pin=$('pin').value;
-  if(!/^\d{4}$/.test(pin)){status('Enter the four-digit PIN shown on your TV.',true);return;}
-  $('pin').value='';
-  const result=await run({action:'pin',pin},'Verifying PIN and connecting…');
-  pairing=false;
-  if(result?.paired){
-    const service=selected()?.services.find(s=>s.protocol===result.pairedProtocol);
-    if(service)service.paired=true;
-    connected=!!result.connected;caps=result.capabilities || {};needsPairing=false;
-    const message=connected ? `Connected to ${selected()?.name}.` : 'PIN accepted. Select Connect to try the connection again.';
-    status(message + (result.remembered === false ? ' macOS could not save this pairing.' : ''));
-    services();
+async function pair() {
+  const result = await run({action:'pair', device:selectedId, protocol:$('protocol').value}, 'Starting pairing…');
+  pairing = !!result?.pairing; update();
+  if (pairing) {status(''); $('pin').focus();}
+  else if (result?.cancelled) status('Pairing cancelled.');
+}
+async function finishPair() {
+  const pin = $('pin').value;
+  if (!/^\d{4}$/.test(pin)) {status('Enter the four-digit code shown on your TV.', true); return;}
+  $('pin').value = '';
+  const result = await run({action:'pin', pin}, 'Connecting…');
+  pairing = false;
+  if (result?.paired) {
+    const service = selected()?.services.find(s => s.protocol === result.pairedProtocol);
+    if (service) service.paired = true;
+    needsPairing = false;
+    renderProtocols(); showConnection(result);
+    status([connected ? '' : 'Code accepted. Select Connect to try again.', result.remembered === false ? 'macOS could not save this pairing.' : ''].filter(Boolean).join(' '));
   }
   update();
+}
+$('scan').onclick = () => scan();
+$('scanHost').onclick = () => scan($('host').value.trim());
+$('host').onkeydown = e => {if (e.key === 'Enter') {e.preventDefault(); $('scanHost').click();}};
+// One button does the whole job: connect, and start pairing if the TV asks for it.
+$('chooser').onsubmit = async e => {e.preventDefault(); await connect(); if (needsPairing) await pair();};
+$('pair').onclick = pair;
+$('pairing').onsubmit = e => {e.preventDefault(); finishPair();};
+$('pin').oninput = () => {$('pin').value = $('pin').value.replace(/\D/g, ''); if ($('pin').value.length === 4) finishPair();};
+$('cancelPair').onclick = async () => {await run({action:'cancel_pair'}); pairing = false; $('pin').value = ''; update(); status('Pairing cancelled.');};
+$('disconnect').onclick = async () => {
+  $('settings').close(); queue.cancel();
+  await run({action:'disconnect'});
+  showConnection({}); status('Disconnected');
 };
-$('pin').onkeydown=e=>{if(e.key==='Enter')$('finishPair').click();};
-$('cancelPair').onclick=async()=>{await run({action:'cancel_pair'});pairing=false;$('pin').value='';update();status('Pairing cancelled.');};
-$('disconnect').onclick=async()=>{queue.cancel();await run({action:'disconnect'});connected=false;caps={};update();status('Disconnected.');};
-const queue = new CommandQueue(payload => window.remote.request({action:'command',...payload}), count => {pendingCommands=count;});
-async function command(command, keyboard=false) {
-  const button=document.querySelector(`[data-command="${command}"]`);
-  if(!button || button.disabled)return;
+
+const queue = new CommandQueue(payload => window.remote.request({action:'command', ...payload}));
+async function command(name, keyboard = false) {
+  const button = commandButton(name);
+  if (!button || button.disabled) return;
   try {
-    const result=await queue.enqueue({command,keyboard});
-    if(!result || !connected)return;
-    caps=result.capabilities;
-    status(command.startsWith('volume_') ? (pendingCommands ? `Adjusting volume · ${pendingCommands} queued` : 'Volume adjusted') : '');
-    update();
-  } catch(e) {
+    const result = await queue.enqueue({command:name, keyboard});
+    if (!result || !connected) return;
+    caps = result.capabilities; status(''); update();
+  } catch (e) {
     // A rejected command is not a connection-lost event. Keep the live remote usable.
-    if(connected)status(command.startsWith('volume_') ? 'Volume command failed. The remote is still connected; you can try again.' : e.message.replace(/^Error invoking remote method '[^']+': Error: /,''),true);
+    if (connected) status(name.startsWith('volume_') ? 'Volume didn’t change. Try again.' : errorText(e), true);
     update();
   }
 }
-document.querySelectorAll('[data-command]').forEach(b=>{
-  b.onclick=()=>command(b.dataset.command);
+for (const b of commandButtons) {
+  b.onclick = () => command(b.dataset.command);
   // A clicked button must not keep focus, or Enter would press it again instead of selecting on the TV.
-  b.addEventListener('mousedown',e=>e.preventDefault());
-});
-let preferences=RemotePreferences.normalize({}),recording=null;
-function applyColors(){for(const [name,color] of Object.entries(RemotePreferences.themes[preferences.theme].colors))document.documentElement.style.setProperty('--'+name,color);}
-function renderSettings(){
+  b.addEventListener('mousedown', e => e.preventDefault());
+  // Every remote button has its own key, so Tab skips them.
+  b.tabIndex = -1;
+}
+const release = () => commandButtons.forEach(b => b.classList.toggle('pressed', false));
+
+let preferences = RemotePreferences.normalize({}), recording = null;
+function applyColors() {
+  for (const [name, color] of Object.entries(RemotePreferences.themes[preferences.theme].colors)) document.documentElement.style.setProperty('--' + name, color);
+}
+function renderSettings() {
   $('shortcutList').replaceChildren();
-  for(const [name,label] of Object.entries(RemotePreferences.labels)){
-    const row=document.createElement('div');row.className='shortcut-binding';
-    const text=document.createElement('span');text.textContent=label;
-    const button=document.createElement('button');button.textContent=RemotePreferences.display(preferences.shortcuts[name]);
-    button.onclick=()=>{recording=name;button.textContent='Press keys…';$('settingsStatus').textContent='Press a new shortcut. Escape cancels recording.';};
-    row.append(text,button);$('shortcutList').append(row);
+  for (const [name, label] of Object.entries(RemotePreferences.labels)) {
+    const row = document.createElement('div'); row.className = 'shortcut-binding';
+    const text = document.createElement('span'); text.textContent = label;
+    const button = document.createElement('button'); button.textContent = RemotePreferences.display(preferences.shortcuts[name]);
+    button.setAttribute('aria-label', `${label}: ${button.textContent}`);
+    button.onclick = () => {recording = name; renderSettings(); $('settingsStatus').textContent = 'Press the new key, or esc to cancel.';};
+    if (recording === name) {button.className = 'recording'; button.textContent = 'Press a key';}
+    row.append(text, button); $('shortcutList').append(row);
   }
   $('themeList').replaceChildren();
-  for(const [id,theme] of Object.entries(RemotePreferences.themes)){
-    const button=document.createElement('button');button.className='theme-option';
-    button.setAttribute('aria-pressed',String(preferences.theme===id));
-    const swatch=document.createElement('span');swatch.className='theme-swatch';swatch.setAttribute('aria-hidden','true');
-    for(const [name,color] of Object.entries(theme.colors))swatch.style.setProperty('--'+name,color);
-    const label=document.createElement('span');label.textContent=theme.label+(id==='midnight'?' · original':'');
-    button.append(swatch,label);button.onclick=async()=>{preferences.theme=id;applyColors();renderSettings();await saveSettings();};
+  for (const [id, theme] of Object.entries(RemotePreferences.themes)) {
+    const button = document.createElement('button'); button.className = 'theme-option';
+    button.setAttribute('aria-pressed', String(preferences.theme === id));
+    const swatch = document.createElement('span'); swatch.className = 'theme-swatch'; swatch.setAttribute('aria-hidden', 'true');
+    for (const [name, color] of Object.entries(theme.colors)) swatch.style.setProperty('--' + name, color);
+    const label = document.createElement('span'); label.textContent = theme.label;
+    button.append(swatch, label);
+    button.onclick = async () => {preferences.theme = id; applyColors(); renderSettings(); await saveSettings();};
     $('themeList').append(button);
   }
-  document.querySelectorAll('[data-command]').forEach(b=>b.title=RemotePreferences.display(preferences.shortcuts[b.dataset.command]));
+  for (const b of commandButtons) b.title = `${RemotePreferences.labels[b.dataset.command]} (${RemotePreferences.display(preferences.shortcuts[b.dataset.command])})`;
 }
-async function saveSettings(){try{preferences=await window.remote.savePreferences(preferences);$('settingsStatus').textContent='Saved';}catch(e){$('settingsStatus').textContent=e.message;}}
-$('settingsButton').onclick=()=>{recording=null;queue.cancel();renderSettings();$('settings').showModal();};
-$('closeSettings').onclick=()=>{recording=null;$('settings').close();};
-$('settings').addEventListener('cancel',()=>{recording=null;});
+async function saveSettings() {
+  try {preferences = await window.remote.savePreferences(preferences); $('settingsStatus').textContent = 'Saved';}
+  catch (e) {$('settingsStatus').textContent = errorText(e);}
+}
+function openSettings() {
+  recording = null; queue.cancel(); renderSettings();
+  $('settingsStatus').textContent = 'Click a shortcut to change it.';
+  $('settings').showModal();
+}
+$('settingsButton').onclick = openSettings;
+$('setupSettings').onclick = openSettings;
+$('closeSettings').onclick = () => {recording = null; $('settings').close();};
+$('settings').addEventListener('cancel', () => {recording = null;});
 // Closing returns focus to the settings button, which would capture the next Enter.
-$('settings').addEventListener('close',()=>document.activeElement?.blur());
-$('resetSettings').onclick=async()=>{preferences=RemotePreferences.normalize({});recording=null;applyColors();renderSettings();await saveSettings();};
-document.addEventListener('keydown',e=>{
-  if(!document.hasFocus())return;
-  if($('settings').open){
-    if(!recording)return;
-    e.preventDefault();e.stopPropagation();
-    if(e.key==='Escape'){recording=null;renderSettings();$('settingsStatus').textContent='Recording cancelled.';return;}
-    const key=RemotePreferences.fromEvent(e);if(!key || e.repeat)return;
-    try{const candidate=RemotePreferences.normalize({...preferences,shortcuts:{...preferences.shortcuts,[recording]:key}});preferences=candidate;recording=null;renderSettings();saveSettings();}catch(error){$('settingsStatus').textContent=error.message;}
+$('settings').addEventListener('close', () => document.activeElement?.blur());
+$('resetSettings').onclick = async () => {preferences = RemotePreferences.normalize({}); recording = null; applyColors(); renderSettings(); await saveSettings();};
+
+document.addEventListener('keydown', e => {
+  if (!document.hasFocus()) return;
+  if ($('settings').open) {
+    if (!recording) return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.key === 'Escape') {recording = null; renderSettings(); $('settingsStatus').textContent = 'Click a shortcut to change it.'; return;}
+    const key = RemotePreferences.fromEvent(e); if (!key || e.repeat) return;
+    try {
+      preferences = RemotePreferences.normalize({...preferences, shortcuts:{...preferences.shortcuts, [recording]:key}});
+      recording = null; renderSettings(); saveSettings();
+    } catch (error) {$('settingsStatus').textContent = error.message;}
     return;
   }
-  if(e.target.closest('input,select,textarea,[contenteditable]') || (e.target.closest('button') && ['Enter',' '].includes(e.key)))return;
-  const key=RemotePreferences.match(e,preferences);
-  if(key){e.preventDefault();command(key,true);}
+  if (e.target.closest('input,select,textarea,[contenteditable]') || (e.target.closest('button,summary') && ['Enter',' '].includes(e.key))) return;
+  const name = RemotePreferences.match(e, preferences);
+  if (name) {e.preventDefault(); commandButton(name).classList.toggle('pressed', true); command(name, true);}
 });
-window.addEventListener('blur',()=>queue.cancel());
-window.remote.preferences().then(value=>{preferences=RemotePreferences.normalize(value);applyColors();renderSettings();}).catch(()=>status('Could not load preferences. Defaults are active.',true));
-window.remote.onEvent(msg=>{if(msg.event==='command-result' && connected){caps=msg.capabilities;status(msg.sent.startsWith('volume_') ? 'Volume adjusted' : '');update();}if(msg.event==='disconnected'){queue.cancel();connected=false;caps={};update();status(msg.message,true);}});
-update();scan();
+document.addEventListener('keyup', release);
+window.addEventListener('blur', () => {release(); queue.cancel();});
+window.remote.preferences()
+  .then(value => {preferences = RemotePreferences.normalize(value); applyColors(); renderSettings();})
+  .catch(() => status('Could not load preferences. Defaults are active.', true));
+window.remote.onEvent(msg => {
+  if (msg.event !== 'disconnected') return;
+  queue.cancel(); showConnection({}); status(msg.message, true);
+});
+update(); scan();

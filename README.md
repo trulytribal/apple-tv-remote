@@ -8,11 +8,11 @@ Run from this folder:
 npm start
 ```
 
-Select your Apple TV and click Connect. If the TV requires setup, click Pair, approve the access grant, and enter the code shown on the TV. The app connects automatically after the TV accepts the code. If the connection is unavailable, use Connect to retry. Pair Companion first for navigation. AirPlay pairing can add playback controls.
+The app connects to a paired Apple TV when it opens. For a new TV, choose it, click Connect, approve the access grant, and enter the code shown on the TV. More options lets you find a TV by IP address or pair a specific protocol. Companion provides navigation; AirPlay can add playback controls.
 
 The app encrypts saved pairing credentials with macOS Keychain-backed storage and reuses them after quitting. Revoke remote access under Settings > Remotes and Devices > Remote App and Devices on the Apple TV.
 
-Keyboard controls work only while the remote window is in the foreground. Arrow keys navigate, Enter selects, Esc goes back, H opens Home, and Space plays or pauses. Use the gear icon to record custom shortcuts and choose a predefined gradient theme. Preferences save locally and survive restarts; Reset defaults restores the original shortcuts and Midnight theme. Settings and text inputs do not send keyboard commands to the TV. Volume buttons appear only when pyatv reports support and availability. No power controls are included. This version supports modern on-TV PIN pairing. Legacy DMAP pairing is not implemented.
+Keyboard controls work only while the remote window is in the foreground. Arrow keys navigate, Enter selects, Esc goes back, H opens Home, and Space plays or pauses. Use the Settings key (bottom left) to change shortcuts, choose a finish, or disconnect. Preferences save locally and survive restarts; Reset restores the original shortcuts and the Midnight finish. Settings and text inputs do not send keyboard commands to the TV. Volume buttons appear only when pyatv reports support and availability. No power controls are included. This version supports modern on-TV PIN pairing. Legacy DMAP pairing is not implemented.
 
 Both devices must be on the same local network. Wake the TV with its physical remote if needed. If multicast discovery fails, use Scan IP with the TV's address from Settings > Network. If macOS asks for Local Network permission, approve it yourself for discovery to work.
 
@@ -53,3 +53,5 @@ Use the version that `npm version` prints for the Git tag. `patch` bumps fixes, 
 `v0.3.2` removes the Raycast control integration entirely.
 
 `v0.3.3` saves encrypted pairing credentials between launches. `v0.3.4` adds the remote app icon. `icon.svg` is the source; `icon.icns` is the version the installer bundles.
+
+`v0.4.0` redesigns the window as a remote and fixes Enter repeating the last clicked button. `ui-test.cjs` checks keyboard control in a real Electron window with a fake Apple TV.

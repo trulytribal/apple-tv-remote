@@ -4,7 +4,7 @@ const readline = require('node:readline');
 const path = require('node:path');
 const backendRoot = require('node:fs').existsSync(path.join(__dirname,'backend-root.json')) ? require('./backend-root.json').path : __dirname;
 const fs = require('node:fs');
-const {normalize} = require('./preferences.js');
+const {normalize, themes} = require('./preferences.js');
 let preferences;
 function readPreferences(){try{return normalize(JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'preferences.json'),'utf8')));}catch{return normalize({});}}
 let commandTail=Promise.resolve();
@@ -84,7 +84,8 @@ const ownsInstance=app.requestSingleInstanceLock();
 if(!ownsInstance)app.quit();
 app.on('second-instance',()=>{if(win){win.show();win.focus();}});
 if(ownsInstance)app.whenReady().then(() => {
-  win = new BrowserWindow({width:480, height:790, minWidth:440, minHeight:730, title:'Apple TV Remote', backgroundColor:'#10151e', webPreferences:{preload:path.join(__dirname,'preload.cjs'), contextIsolation:true, nodeIntegration:false, sandbox:true}});
+  preferences=readPreferences();
+  win = new BrowserWindow({width:308, height:690, resizable:false, maximizable:false, fullscreenable:false, titleBarStyle:'hiddenInset', trafficLightPosition:{x:18, y:18}, title:'Apple TV Remote', backgroundColor:themes[preferences.theme].colors.shell, webPreferences:{preload:path.join(__dirname,'preload.cjs'), contextIsolation:true, nodeIntegration:false, sandbox:true}});
   win.webContents.setWindowOpenHandler(() => ({action:'deny'}));
   win.webContents.on('will-navigate', e => e.preventDefault());
   ipcMain.handle('remote', async (event, payload) => {
@@ -97,7 +98,6 @@ if(ownsInstance)app.whenReady().then(() => {
     if(payload.keyboard && !win.isFocused())throw new Error('Focus the remote to use keyboard controls.');
     return request(payload);
   });
-  preferences=readPreferences();
   loadCredentials();
   ipcMain.handle('preferences-get', event => {
     if(event.sender!==win.webContents || event.senderFrame!==win.webContents.mainFrame)throw new Error('Invalid caller');

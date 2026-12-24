@@ -23,7 +23,7 @@ async function run() {
   const path = require('node:path');
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   await app.whenReady();
-  const win = new BrowserWindow({width:480, height:790, show:false, webPreferences:{preload:__filename, sandbox:false}});
+  const win = new BrowserWindow({width:308, height:690, show:false, webPreferences:{preload:__filename, sandbox:false}});
   const page = win.webContents;
   await win.loadFile(path.join(__dirname, 'index.html'));
   page.debugger.attach();
@@ -38,6 +38,7 @@ async function run() {
     return js('sent()');
   };
   const click = async selector => {
+    await js('Promise.all(document.getAnimations().map(a => a.finished))');
     const point = await js(`(() => {const r = document.querySelector('${selector}').getBoundingClientRect(); return {x:Math.round(r.x + r.width / 2), y:Math.round(r.y + r.height / 2)};})()`);
     for (const type of ['mouseDown', 'mouseUp']) page.sendInputEvent({type, ...point, button:'left', clickCount:1});
     await wait(60);

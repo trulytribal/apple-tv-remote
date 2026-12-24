@@ -39,19 +39,19 @@ function rendererHarness({paired = true, pinReply} = {}) {
   class Element {
     constructor(id=''){this.id=id;this.value='';this.children=[];this.disabled=false;this.hidden=false;this.textContent='';this.dataset={};this.classList={toggle(){}};this.style={setProperty(){}};this.attributes={};}
     replaceChildren(){this.children=[];this.value='';}
-    append(...children){this.children.push(...children);if(['devices','protocol'].includes(this.id) && !this.value)this.value=children[0]?.value||'';}
+    append(...children){this.children.push(...children);if(this.id==='protocol' && !this.value)this.value=children[0]?.value||'';}
     setAttribute(name,value){this.attributes[name]=value;}
     focus(){}
     addEventListener(){}
     showModal(){this.open=true;}
     close(){this.open=false;}
   }
-  const ids=['badge','devices','protocol','scan','scanHost','host','pair','connect','finishPair','cancelPair','disconnect','volume','pairing','serviceInfo','pin','status','setup','deviceName','shortcutList','settings','settingsButton','closeSettings','resetSettings','settingsStatus','themeList'];
+  const ids=['badge','devices','protocol','scan','scanHost','host','pair','connect','finishPair','cancelPair','disconnect','volume','pairing','remote','chooser','advanced','emptyHelp','pairOptions','setupSettings','pin','status','setup','deviceName','shortcutList','settings','settingsButton','closeSettings','resetSettings','settingsStatus','themeList'];
   for(const id of ids)elements.set(id,new Element(id));
   for(const cmd of ['up','down','left','right','select','menu','home','play_pause','volume_up','volume_down']){const b=new Element();b.dataset.command=cmd;buttons.set(cmd,b);}
   const caps=Object.fromEntries([...buttons.keys()].map(c=>[c,'Available']));
   let failures=0;const sent=[], requests=[];
-  const remote={request:async payload=>{requests.push(payload.action);if(payload.action==='scan')return {devices:[{id:'tv',name:'Living Room',model:'TV',address:'192.168.1.227',services:[{protocol:'Companion',pairing:'Mandatory',enabled:true,paired}]}]};if(payload.action==='pair')return {pairing:true};if(payload.action==='pin')return {...pinReply,capabilities:pinReply?.connected ? caps : undefined};if(payload.action==='connect')return {connected:true,capabilities:caps};if(payload.action==='command'){sent.push(payload.command);await new Promise(r=>setTimeout(r,3));if(failures-->0)throw new Error('timeout');return {sent:payload.command,capabilities:caps};}},onEvent:cb=>{event=cb;},preferences:async()=>Preferences.normalize({}),savePreferences:async value=>Preferences.normalize(value)};
+  const remote={request:async payload=>{requests.push(payload.action);if(payload.action==='scan')return {devices:[{id:'tv',name:'Living Room',model:'TV',address:'192.168.1.227',services:[{protocol:'Companion',pairing:'Mandatory',enabled:true,paired}]}]};if(payload.action==='pair')return {pairing:true};if(payload.action==='pin')return {...pinReply,capabilities:pinReply?.connected ? caps : undefined};if(payload.action==='connect')return paired ? {connected:true,capabilities:caps} : {connected:false,needsPairing:true,protocol:'Companion'};if(payload.action==='command'){sent.push(payload.command);await new Promise(r=>setTimeout(r,3));if(failures-->0)throw new Error('timeout');return {sent:payload.command,capabilities:caps};}},onEvent:cb=>{event=cb;},preferences:async()=>Preferences.normalize({}),savePreferences:async value=>Preferences.normalize(value)};
   const document={getElementById:id=>elements.get(id),querySelectorAll:()=>[...buttons.values()],querySelector:selector=>buttons.get(selector.match(/"([^"\\]+)"/)[1]),createElement:()=>new Element(),addEventListener:(name,cb)=>{if(name==='keydown')keydown=cb;},hasFocus:()=>focused,documentElement:{style:{setProperty(){}}},body:{classList:{toggle(){}}}};
   vm.runInNewContext(fs.readFileSync('renderer.js','utf8'),{document,window:{remote,addEventListener(){}},CommandQueue:Queue,RemotePreferences:Preferences});
   return {elements,buttons,sent,requests,key:(key)=>keydown({key,target:{closest:()=>false},preventDefault(){},stopPropagation(){}}),focus:value=>{focused=value;},failOnce:()=>{failures=1;},disconnect:()=>event({event:'disconnected',message:'TV connection lost'})};
@@ -91,10 +91,25 @@ test('an accepted PIN reports the connection outcome without starting another co
     await new Promise(resolve=>setImmediate(resolve));
     await h.elements.get('pair').onclick();
     h.elements.get('pin').value='0123';
-    await h.elements.get('finishPair').onclick();
+    await h.elements.get('pin').oninput();
+    await new Promise(resolve=>setImmediate(resolve));
     assert.deepEqual(h.requests,['scan','pair','pin']);
     assert.equal(h.elements.get('badge').textContent,connected ? 'Connected' : 'Disconnected');
-    assert.match(h.elements.get('status').textContent,connected ? /Connected to Living Room/ : /PIN accepted/);
+    assert.equal(h.elements.get('remote').hidden,!connected);
+    if(connected)assert.equal(h.elements.get('deviceName').textContent,'Living Room');
+    else assert.match(h.elements.get('status').textContent,/Code accepted/);
     assert.equal(h.elements.get('pair').hidden,true);
   }
+});
+
+test('Connect starts pairing when the TV asks for it, then opens the remote',async()=>{
+  const h=rendererHarness({paired:false,pinReply:{paired:true,pairedProtocol:'Companion',connected:true,remembered:true}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(h.elements.get('setup').hidden,false);
+  await h.elements.get('chooser').onsubmit({preventDefault(){}});
+  assert.equal(h.elements.get('pairing').hidden,false);
+  h.elements.get('pin').value='0123';h.elements.get('pin').oninput();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(h.requests,['scan','connect','pair','pin']);
+  assert.equal(h.elements.get('remote').hidden,false);assert.equal(h.buttons.get('select').disabled,false);
 });
