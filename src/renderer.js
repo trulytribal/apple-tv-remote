@@ -146,7 +146,7 @@ async function command(name, keyboard = false) {
   try {
     const result = await queue.enqueue({command:name, keyboard});
     if (!result || !connected) return;
-    caps = result.capabilities; power = result.power || power; status(''); update();
+    caps = result.capabilities; power = result.power || power; status(name === 'power' && power === 'Off' ? 'Turning off…' : ''); update();
   } catch (e) {
     // A rejected command is not a connection-lost event. Keep the live remote usable.
     if (connected) status(name.startsWith('volume_') ? 'Volume didn’t change. Try again.' : errorText(e), true);
@@ -233,7 +233,7 @@ window.remote.preferences()
   .then(value => {preferences = RemotePreferences.normalize(value); applyColors(); renderSettings();})
   .catch(() => status('Could not load preferences. Defaults are active.', true));
 window.remote.onEvent(msg => {
-  if (msg.event === 'power') {power = msg.power; update();}
+  if (msg.event === 'power') {power = msg.power; status(''); update();}
   if (msg.event !== 'disconnected') return;
   queue.cancel(); showConnection({}); status(msg.message, true);
 });

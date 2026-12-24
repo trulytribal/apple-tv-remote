@@ -64,6 +64,7 @@ async function run() {
   const off = () => js("document.body.classList.contains('off')");
   assert.deepEqual(await click('#power'), ['power'], 'the power button turns the TV off');
   assert.equal(await off(), true, 'the remote shows that the TV is off');
+  assert.equal(await js('document.getElementById("status").textContent'), 'Turning off…');
   assert.deepEqual(await press('Return'), ['select'], 'Enter selects after clicking power');
   assert.deepEqual(await press('P'), ['power'], 'P turns the TV back on');
   assert.equal(await off(), false);

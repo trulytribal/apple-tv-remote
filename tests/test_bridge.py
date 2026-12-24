@@ -26,7 +26,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         volume.assert_not_awaited()
 
     async def test_power_switches_to_the_other_state(self):
-        for state, expected in ((PowerState.Off, ['on', 'on']), (PowerState.On, ['off', 'off']), (PowerState.Unknown, ['on', 'off'])):
+        for state, expected in ((PowerState.Off, ['on', 'off']), (PowerState.On, ['off', 'on']), (PowerState.Unknown, ['on', 'off'])):
             sent = []
             async def turn_on(): sent.append('on')
             async def turn_off(): sent.append('off')
@@ -36,6 +36,10 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
                 result = await b.handle({'action': 'command', 'command': 'power'})
             self.assertEqual(sent, expected, state)
             self.assertEqual(result['power'], 'On' if expected[-1] == 'on' else 'Off')
+            with patch('bridge.emit') as emit:
+                b.powerstate_update(None, state)
+            emit.assert_called_once_with({'event': 'power', 'power': state.name})
+            self.assertEqual(b.power(), state)
 
     async def test_volume_uses_remote_key_not_notification_wait(self):
         b=Bridge()

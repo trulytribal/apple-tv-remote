@@ -51,7 +51,7 @@ class Bridge:
         self.pairing = None
         self.pair_device = None
         self.connected_id = None
-        self.last_power = PowerState.Unknown
+        self.requested_power = None
 
     def connection_closed(self):
         self.atv = None
@@ -65,18 +65,18 @@ class Bridge:
         return {cmd: self.atv.features.get_feature(getattr(FeatureName, feature)).state.name for cmd, feature in COMMANDS.items()}
 
     def power(self):
-        # Some tvOS versions never report their power state, so fall back to the last thing we asked for.
-        state = self.atv.power.power_state
-        return self.last_power if state == PowerState.Unknown else state
+        # Going to sleep takes seconds, and some tvOS versions never report it, so a request counts until news arrives.
+        return self.requested_power or self.atv.power.power_state
 
     def powerstate_update(self, old_state, new_state):
+        self.requested_power = None
         emit({'event': 'power', 'power': new_state.name})
 
     async def toggle_power(self):
         turn_on = self.power() != PowerState.On
         await (self.atv.power.turn_on() if turn_on else self.atv.power.turn_off())
-        self.last_power = PowerState.On if turn_on else PowerState.Off
-        return self.last_power.name
+        self.requested_power = PowerState.On if turn_on else PowerState.Off
+        return self.requested_power.name
 
     async def disconnect(self):
         atv, self.atv = self.atv, None
@@ -141,7 +141,7 @@ class Bridge:
                 if any(caps[c] == 'Available' for c in ('up', 'select', 'menu')):
                     self.connected_id = ident
                     self.atv.listener = self
-                    self.last_power = PowerState.Unknown
+                    self.requested_power = None
                     power = 'Unknown'
                     if caps['power'] == 'Available':
                         self.atv.power.listener = self
