@@ -7,6 +7,8 @@ import sys
 import pyatv
 from pyatv.const import Protocol, PairingRequirement, FeatureName, FeatureState
 from pyatv.exceptions import AuthenticationError, InvalidCredentialsError, PairingError
+from pyatv.protocols import PROTOCOLS
+from zeroconf.asyncio import AsyncServiceBrowser, AsyncZeroconf
 
 logging.disable(logging.CRITICAL)
 COMMANDS = {'up': 'Up', 'down': 'Down', 'left': 'Left', 'right': 'Right', 'select': 'Select', 'menu': 'Menu', 'home': 'Home', 'play_pause': 'PlayPause', 'volume_up': 'VolumeUp', 'volume_down': 'VolumeDown'}
@@ -14,6 +16,31 @@ PAIR_PROTOCOLS = (Protocol.Companion, Protocol.MRP, Protocol.AirPlay)
 
 def emit(obj):
     print(json.dumps(obj), flush=True)
+
+def is_apple_tv(config):
+    # Exclude speakers, computers, and generic AirPlay receivers.
+    info = config.device_info
+    return info.operating_system.name in ('TvOS', 'Legacy') or 'AppleTV' in (info.raw_model or '')
+
+async def scan_shared_port(loop):
+    """Listen on the standard mDNS port. Linux firewalls drop replies to pyatv's own random port."""
+    types = sorted({service + '.' for methods in PROTOCOLS.values() for service in methods.scan()} | {'_sleep-proxy._udp.local.'})
+    async with AsyncZeroconf() as zeroconf:
+        browser = AsyncServiceBrowser(zeroconf.zeroconf, types, handlers=[lambda **_: None])
+        try:
+            for _ in range(2):
+                await asyncio.sleep(4)
+                configs = await pyatv.scan(loop, timeout=3, aiozc=zeroconf)
+                if any(map(is_apple_tv, configs)):
+                    break
+            return configs
+        finally:
+            await browser.async_cancel()
+
+async def scan_network(loop):
+    if sys.platform == 'linux':
+        return await scan_shared_port(loop)
+    return await pyatv.scan(loop, timeout=5)
 
 class Bridge:
     def __init__(self, export_credentials=False):
@@ -117,9 +144,8 @@ class Bridge:
             if hosts:
                 import ipaddress
                 ipaddress.IPv4Address(hosts)
-            configs = await pyatv.scan(loop, timeout=5, hosts=[hosts] if hosts else None)
-            # Exclude speakers, computers, and generic AirPlay receivers.
-            configs = [c for c in configs if c.device_info.operating_system.name in ('TvOS', 'Legacy') or 'AppleTV' in (c.device_info.raw_model or '')]
+            configs = await (pyatv.scan(loop, timeout=5, hosts=[hosts]) if hosts else scan_network(loop))
+            configs = list(filter(is_apple_tv, configs))
             found = {self.device_id(c): c for c in configs}
             if not hosts and not self.connected_id:
                 self.devices.clear()

@@ -10,6 +10,8 @@ const [bridgeProgram, bridgeArgs] = app.isPackaged
 const isMac = process.platform === 'darwin';
 // Electron only looks for a keyring on desktops it knows, and Hyprland is not one of them.
 if (process.platform === 'linux' && !/KDE/.test(process.env.XDG_CURRENT_DESKTOP || '')) app.commandLine.appendSwitch('password-store', 'gnome-libsecret');
+// Chromium scales the page by the desktop's text size but leaves the window alone, so they stop matching.
+if (process.platform === 'linux' && process.env.XDG_SESSION_TYPE === 'wayland') app.commandLine.appendSwitch('force-device-scale-factor', '1');
 const {normalize, themes} = require('./preferences.js');
 let preferences;
 function readPreferences(){try{return normalize(JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'preferences.json'),'utf8')));}catch{return normalize({});}}
@@ -87,7 +89,7 @@ if(!ownsInstance)app.quit();
 app.on('second-instance',()=>{if(win){win.show();win.focus();}});
 if(ownsInstance)app.whenReady().then(() => {
   preferences=readPreferences();
-  win = new BrowserWindow({width:308, height:690, resizable:false, maximizable:false, fullscreenable:false, ...(isMac ? {titleBarStyle:'hiddenInset', trafficLightPosition:{x:18, y:18}} : {frame:false}), title:'Apple TV Remote', backgroundColor:themes[preferences.theme].colors.shell, webPreferences:{preload:path.join(__dirname,'preload.cjs'), contextIsolation:true, nodeIntegration:false, sandbox:true}});
+  win = new BrowserWindow({width:308, height:690, resizable:false, maximizable:false, fullscreenable:false, ...(isMac ? {titleBarStyle:'hiddenInset', trafficLightPosition:{x:18, y:18}} : {frame:false, transparent:true}), title:'Apple TV Remote', backgroundColor:themes[preferences.theme].colors.shell, webPreferences:{preload:path.join(__dirname,'preload.cjs'), contextIsolation:true, nodeIntegration:false, sandbox:true}});
   win.webContents.setWindowOpenHandler(() => ({action:'deny'}));
   win.webContents.on('will-navigate', e => e.preventDefault());
   ipcMain.handle('remote', async (event, payload) => {

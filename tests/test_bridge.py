@@ -2,7 +2,7 @@ import unittest
 from ipaddress import IPv4Address
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
-from bridge import Bridge, COMMANDS
+from bridge import Bridge, COMMANDS, scan_network
 from pyatv.const import Protocol, PairingRequirement, FeatureState
 from pyatv.conf import AppleTV, ManualService
 from pyatv.exceptions import PairingError
@@ -109,9 +109,20 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         def config(ident, os):
             return SimpleNamespace(identifier=ident, address='192.168.1.2', name=ident, device_info=SimpleNamespace(operating_system=SimpleNamespace(name=os), raw_model='AppleTV14,1' if os=='TvOS' else 'Audio', model_str='TV'), get_service=lambda p:None, services=[SimpleNamespace(identifier=ident, protocol=Protocol.AirPlay, pairing=PairingRequirement.Mandatory, enabled=True, credentials='private')])
         b=Bridge()
-        with patch('bridge.pyatv.scan',AsyncMock(return_value=[config('tv','TvOS'),config('speaker','Unknown')])):
+        with patch('bridge.scan_network',AsyncMock(return_value=[config('tv','TvOS'),config('speaker','Unknown')])):
             result=await b.handle({'action':'scan'})
         self.assertEqual(len(result['devices']),1)
         self.assertNotIn('private',str(result))
+
+    async def test_linux_scans_on_the_shared_port_until_a_tv_answers(self):
+        tv=SimpleNamespace(device_info=SimpleNamespace(operating_system=SimpleNamespace(name='TvOS'), raw_model='AppleTV14,1'))
+        scan=AsyncMock(side_effect=[[],[tv]])
+        browser=Mock(return_value=SimpleNamespace(async_cancel=AsyncMock()))
+        with patch('bridge.sys.platform','linux'), patch('bridge.asyncio.sleep',AsyncMock()), patch('bridge.AsyncZeroconf') as zeroconf, patch('bridge.AsyncServiceBrowser',browser), patch('bridge.pyatv.scan',scan):
+            self.assertEqual(await scan_network(None),[tv])
+        shared=zeroconf.return_value.__aenter__.return_value
+        self.assertEqual([call.kwargs['aiozc'] for call in scan.await_args_list],[shared,shared])
+        self.assertIn('_airplay._tcp.local.',browser.call_args.args[1])
+        browser.return_value.async_cancel.assert_awaited_once()
 
 if __name__ == '__main__': unittest.main()
