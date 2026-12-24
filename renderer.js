@@ -100,7 +100,11 @@ async function command(command, keyboard=false) {
     update();
   }
 }
-document.querySelectorAll('[data-command]').forEach(b=>b.onclick=()=>command(b.dataset.command));
+document.querySelectorAll('[data-command]').forEach(b=>{
+  b.onclick=()=>command(b.dataset.command);
+  // A clicked button must not keep focus, or Enter would press it again instead of selecting on the TV.
+  b.addEventListener('mousedown',e=>e.preventDefault());
+});
 let preferences=RemotePreferences.normalize({}),recording=null;
 function applyColors(){for(const [name,color] of Object.entries(RemotePreferences.themes[preferences.theme].colors))document.documentElement.style.setProperty('--'+name,color);}
 function renderSettings(){
@@ -128,6 +132,8 @@ async function saveSettings(){try{preferences=await window.remote.savePreference
 $('settingsButton').onclick=()=>{recording=null;queue.cancel();renderSettings();$('settings').showModal();};
 $('closeSettings').onclick=()=>{recording=null;$('settings').close();};
 $('settings').addEventListener('cancel',()=>{recording=null;});
+// Closing returns focus to the settings button, which would capture the next Enter.
+$('settings').addEventListener('close',()=>document.activeElement?.blur());
 $('resetSettings').onclick=async()=>{preferences=RemotePreferences.normalize({});recording=null;applyColors();renderSettings();await saveSettings();};
 document.addEventListener('keydown',e=>{
   if(!document.hasFocus())return;

@@ -1,0 +1,62 @@
+// Drives the real page in Electron with a fake Apple TV. This file is also its own preload.
+const fakeTV = () => {
+  const {contextBridge} = require('electron');
+  const commands = ['up','down','left','right','select','menu','home','play_pause','volume_up','volume_down'];
+  const capabilities = Object.fromEntries(commands.map(c => [c, 'Available']));
+  const sent = [];
+  const services = [{protocol:'Companion', pairing:'Mandatory', enabled:true, paired:true}];
+  contextBridge.exposeInMainWorld('sent', () => sent.splice(0));
+  contextBridge.exposeInMainWorld('remote', {
+    request: async payload => {
+      if (payload.action === 'scan') return {devices:[{id:'tv', name:'Living Room', model:'Apple TV 4K', address:'192.0.2.1', services}]};
+      if (payload.action === 'connect') return {connected:true, capabilities};
+      if (payload.action === 'command') {sent.push(payload.command); return {sent:payload.command, capabilities};}
+      return {};
+    },
+    preferences: async () => ({}), savePreferences: async value => value, onEvent: () => {}
+  });
+};
+
+async function run() {
+  const {app, BrowserWindow} = require('electron');
+  const assert = require('node:assert/strict');
+  const path = require('node:path');
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  await app.whenReady();
+  const win = new BrowserWindow({width:480, height:790, show:false, webPreferences:{preload:__filename, sandbox:false}});
+  const page = win.webContents;
+  await win.loadFile(path.join(__dirname, 'index.html'));
+  page.debugger.attach();
+  await page.debugger.sendCommand('Emulation.setFocusEmulationEnabled', {enabled:true});
+  await wait(300);
+  const js = code => page.executeJavaScript(code);
+  const press = async key => {
+    page.sendInputEvent({type:'keyDown', keyCode:key});
+    if (key === 'Return') page.sendInputEvent({type:'char', keyCode:'\r'});
+    page.sendInputEvent({type:'keyUp', keyCode:key});
+    await wait(60);
+    return js('sent()');
+  };
+  const click = async selector => {
+    const point = await js(`(() => {const r = document.querySelector('${selector}').getBoundingClientRect(); return {x:Math.round(r.x + r.width / 2), y:Math.round(r.y + r.height / 2)};})()`);
+    for (const type of ['mouseDown', 'mouseUp']) page.sendInputEvent({type, ...point, button:'left', clickCount:1});
+    await wait(60);
+    return js('sent()');
+  };
+
+  assert.deepEqual(await press('Return'), ['select'], 'Enter selects');
+  for (const command of ['menu', 'home', 'play_pause', 'volume_up']) {
+    assert.deepEqual(await click(`[data-command=${command}]`), [command], `clicking ${command} works`);
+    assert.deepEqual(await press('Return'), ['select'], `Enter selects after clicking ${command}`);
+    assert.deepEqual(await press('Space'), ['play_pause'], `Space plays or pauses after clicking ${command}`);
+  }
+  await click('#settingsButton');
+  assert.equal(await js('settings.open'), true);
+  await click('#closeSettings');
+  assert.deepEqual(await press('Return'), ['select'], 'Enter selects after closing settings');
+  assert.equal(await js('settings.open'), false, 'Enter does not reopen settings');
+  console.log('ui-test: keyboard controls pass');
+}
+
+if (process.type === 'renderer') fakeTV();
+else run().then(() => process.exit(0), error => {console.error(error.message); process.exit(1);});

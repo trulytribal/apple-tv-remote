@@ -6,7 +6,7 @@
   "main": "main.cjs",
   "scripts": {
     "start": "./node_modules/electron/dist/Electron.app/Contents/MacOS/Electron .",
-    "test": "node --test test.cjs && .venv/bin/python -B -m unittest test_bridge.py",
+    "test": "node --test test.cjs && .venv/bin/python -B -m unittest test_bridge.py && ./node_modules/electron/dist/Electron.app/Contents/MacOS/Electron ui-test.cjs",
     "build:mac": "/opt/homebrew/bin/python3.13 build_macos.py",
     "install:mac": "/opt/homebrew/bin/python3.13 build_macos.py --install"
   },
