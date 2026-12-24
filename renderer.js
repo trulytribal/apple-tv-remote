@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-let devices = [], connected = false, busy = false, caps = {}, pairing = false, pendingCommands = 0;
+let devices = [], connected = false, busy = false, caps = {}, pairing = false, pendingCommands = 0, needsPairing = false;
 function status(message, error = false) {$('status').textContent = message; $('status').classList.toggle('error', error);}
 function selected() {return devices.find(d => d.id === $('devices').value);}
 function update() {
@@ -9,8 +9,8 @@ function update() {
   $('deviceName').hidden = !connected;
   $('deviceName').textContent = device?.name || 'Apple TV';
   document.body.classList.toggle('is-connected', connected);
-  $('pair').hidden = !!paired && !pairing;
-  $('protocol').hidden = !!paired && !pairing;
+  $('pair').hidden = !!paired && !pairing && !needsPairing;
+  $('protocol').hidden = !!paired && !pairing && !needsPairing;
   $('serviceInfo').hidden = !!paired;
   $('badge').textContent = connected ? 'Connected' : pairing ? 'Pairing' : 'Disconnected';
   for (const id of ['scan','scanHost','devices','host','protocol']) $(id).disabled = busy || pairing;
@@ -26,7 +26,7 @@ function services() {
   const device = selected();
   $('protocol').replaceChildren();
   const order = ['Companion','AirPlay','MRP','DMAP'];
-  const pairable = (device?.services || []).filter(s => ['Mandatory','Optional'].includes(s.pairing) && s.protocol !== 'DMAP').sort((a,b) => order.indexOf(a.protocol)-order.indexOf(b.protocol));
+  const pairable = (device?.services || []).filter(s => s.enabled && ['Mandatory','Optional'].includes(s.pairing) && s.protocol !== 'DMAP').sort((a,b) => order.indexOf(a.protocol)-order.indexOf(b.protocol));
   for (const s of pairable) {const o = document.createElement('option');o.value=s.protocol;o.textContent=s.protocol + (s.paired ? ' · paired' : '');$('protocol').append(o);}
   $('serviceInfo').textContent = device ? `${device.model} · ${device.address}. Pair Companion first for navigation. AirPlay can add playback controls.` : '';
   update();
@@ -45,23 +45,45 @@ async function scan(host) {
   devices=result.devices;$('devices').replaceChildren();
   for (const d of devices) {const o=document.createElement('option');o.value=d.id;o.textContent=`${d.name} · ${d.address}`;$('devices').append(o);}
   if (devices.some(d=>d.id===previous)) $('devices').value=previous;
+  else if (previous === '') {
+    const remembered = devices.find(d=>d.services.some(s=>s.enabled && s.paired));
+    if (remembered) $('devices').value=remembered.id;
+  }
   if (!devices.length) {const o=document.createElement('option');o.value='';o.textContent='No Apple TVs found';$('devices').append(o);}
-  services();if (devices.some(d => d.services.some(s => s.protocol === 'Companion' && s.paired))) {await connect(); return;}status(devices.length ? 'Select your Apple TV, then pair or connect.' : 'No Apple TVs found. Wake the TV, check your network, or use Scan IP.', !devices.length);
+  needsPairing=false;
+  services();if (selected()?.services.some(s => s.enabled && s.paired)) {await connect(); return;}status(devices.length ? 'Select your Apple TV, then connect or pair.' : 'No Apple TVs found. Wake the TV, check your network, or use Scan IP.', !devices.length);
 }
 async function connect() {
   queue.cancel();
   const result=await run({action:'connect',device:$('devices').value},'Connecting…');
-  connected=!!result?.connected;caps=result?.capabilities || {};
-  status(result?.needsPairing ? 'Pair Companion, then connect. For older TVs, try AirPlay or MRP.' : connected ? `Connected to ${selected()?.name}. Remote is ready.` : 'Connection failed. Pair the TV or check your network.',!connected);update();
+  if (!result) return;
+  connected=!!result.connected;caps=result.capabilities || {};needsPairing=!!result.needsPairing;
+  if(result.protocol)$('protocol').value=result.protocol;
+  status(needsPairing ? 'Select Pair to set up this Apple TV.' : connected ? `Connected to ${selected()?.name}.` : 'This Apple TV did not offer compatible remote controls.',!connected && !needsPairing);update();
 }
 $('scan').onclick=()=>scan();$('scanHost').onclick=()=>scan($('host').value.trim());
-$('devices').onchange=async()=>{if(connected)await run({action:'disconnect'});connected=false;caps={};services();status('Select Pair or Connect for this Apple TV.');};
+$('devices').onchange=async()=>{if(connected)await run({action:'disconnect'});connected=false;caps={};needsPairing=false;services();status('Select Connect or Pair for this Apple TV.');};
 $('connect').onclick=connect;
 $('pair').onclick=async()=>{const result=await run({action:'pair',device:$('devices').value,protocol:$('protocol').value},'Waiting for pairing approval…');pairing=!!result?.pairing;update();if(pairing){status('Look at the Apple TV screen for a PIN.');$('pin').focus();}else if(result?.cancelled)status('Pairing cancelled.');};
-$('finishPair').onclick=async()=>{const pin=$('pin').value;$('pin').value='';if(!/^\d{4}$/.test(pin)){status('Enter the four-digit PIN shown on your TV.',true);return;}const result=await run({action:'pin',pin},'Verifying PIN…');pairing=false;update();if(result?.paired){const s=selected()?.services.find(s=>s.protocol===result.protocol);if(s)s.paired=true;services();await connect();}};
+$('finishPair').onclick=async()=>{
+  const pin=$('pin').value;
+  if(!/^\d{4}$/.test(pin)){status('Enter the four-digit PIN shown on your TV.',true);return;}
+  $('pin').value='';
+  const result=await run({action:'pin',pin},'Verifying PIN and connecting…');
+  pairing=false;
+  if(result?.paired){
+    const service=selected()?.services.find(s=>s.protocol===result.pairedProtocol);
+    if(service)service.paired=true;
+    connected=!!result.connected;caps=result.capabilities || {};needsPairing=false;
+    const message=connected ? `Connected to ${selected()?.name}.` : 'PIN accepted. Select Connect to try the connection again.';
+    status(message + (result.remembered === false ? ' macOS could not save this pairing.' : ''));
+    services();
+  }
+  update();
+};
 $('pin').onkeydown=e=>{if(e.key==='Enter')$('finishPair').click();};
 $('cancelPair').onclick=async()=>{await run({action:'cancel_pair'});pairing=false;$('pin').value='';update();status('Pairing cancelled.');};
-$('disconnect').onclick=async()=>{queue.cancel();await run({action:'disconnect'});connected=false;caps={};update();status('Disconnected. Pairing credentials remain in memory until you quit.');};
+$('disconnect').onclick=async()=>{queue.cancel();await run({action:'disconnect'});connected=false;caps={};update();status('Disconnected.');};
 const queue = new CommandQueue(payload => window.remote.request({action:'command',...payload}), count => {pendingCommands=count;});
 async function command(command, keyboard=false) {
   const button=document.querySelector(`[data-command="${command}"]`);

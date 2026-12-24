@@ -34,7 +34,7 @@ test('preferences validate unique shortcuts and preset themes and match exact mo
   assert.equal(Preferences.fromEvent({key:'k',ctrlKey:true}),'Ctrl+K');
 });
 const vm=require('node:vm');
-function rendererHarness() {
+function rendererHarness({paired = true, pinReply} = {}) {
   const elements=new Map(),buttons=new Map();let event,keydown,focused=true;
   class Element {
     constructor(id=''){this.id=id;this.value='';this.children=[];this.disabled=false;this.hidden=false;this.textContent='';this.dataset={};this.classList={toggle(){}};this.style={setProperty(){}};this.attributes={};}
@@ -50,11 +50,11 @@ function rendererHarness() {
   for(const id of ids)elements.set(id,new Element(id));
   for(const cmd of ['up','down','left','right','select','menu','home','play_pause','volume_up','volume_down']){const b=new Element();b.dataset.command=cmd;buttons.set(cmd,b);}
   const caps=Object.fromEntries([...buttons.keys()].map(c=>[c,'Available']));
-  let failures=0;const sent=[];
-  const remote={request:async payload=>{if(payload.action==='scan')return {devices:[{id:'tv',name:'Living Room',model:'TV',address:'192.168.1.227',services:[{protocol:'Companion',pairing:'Mandatory',enabled:true,paired:true}]}]};if(payload.action==='connect')return {connected:true,capabilities:caps};if(payload.action==='command'){sent.push(payload.command);await new Promise(r=>setTimeout(r,3));if(failures-->0)throw new Error('timeout');return {sent:payload.command,capabilities:caps};}},onEvent:cb=>{event=cb;},preferences:async()=>Preferences.normalize({}),savePreferences:async value=>Preferences.normalize(value)};
+  let failures=0;const sent=[], requests=[];
+  const remote={request:async payload=>{requests.push(payload.action);if(payload.action==='scan')return {devices:[{id:'tv',name:'Living Room',model:'TV',address:'192.168.1.227',services:[{protocol:'Companion',pairing:'Mandatory',enabled:true,paired}]}]};if(payload.action==='pair')return {pairing:true};if(payload.action==='pin')return {...pinReply,capabilities:pinReply?.connected ? caps : undefined};if(payload.action==='connect')return {connected:true,capabilities:caps};if(payload.action==='command'){sent.push(payload.command);await new Promise(r=>setTimeout(r,3));if(failures-->0)throw new Error('timeout');return {sent:payload.command,capabilities:caps};}},onEvent:cb=>{event=cb;},preferences:async()=>Preferences.normalize({}),savePreferences:async value=>Preferences.normalize(value)};
   const document={getElementById:id=>elements.get(id),querySelectorAll:()=>[...buttons.values()],querySelector:selector=>buttons.get(selector.match(/"([^"\\]+)"/)[1]),createElement:()=>new Element(),addEventListener:(name,cb)=>{if(name==='keydown')keydown=cb;},hasFocus:()=>focused,documentElement:{style:{setProperty(){}}},body:{classList:{toggle(){}}}};
   vm.runInNewContext(fs.readFileSync('renderer.js','utf8'),{document,window:{remote,addEventListener(){}},CommandQueue:Queue,RemotePreferences:Preferences});
-  return {elements,buttons,sent,key:(key)=>keydown({key,target:{closest:()=>false},preventDefault(){},stopPropagation(){}}),focus:value=>{focused=value;},failOnce:()=>{failures=1;},disconnect:()=>event({event:'disconnected',message:'TV connection lost'})};
+  return {elements,buttons,sent,requests,key:(key)=>keydown({key,target:{closest:()=>false},preventDefault(){},stopPropagation(){}}),focus:value=>{focused=value;},failOnce:()=>{failures=1;},disconnect:()=>event({event:'disconnected',message:'TV connection lost'})};
 }
 test('connected UI hides setup; command errors retain connection and rapid volume taps remain usable',async()=>{
   const h=rendererHarness();await new Promise(r=>setTimeout(r,10));
@@ -84,3 +84,17 @@ test('theme buttons preview only predefined palettes and keep shortcuts',async()
 });
 
 test('remote has no Raycast control integration',()=>{assert.doesNotMatch(fs.readFileSync('main.cjs','utf8'),/Raycast|remote\.sock|globalShortcut/);assert.doesNotMatch(fs.readFileSync('build_macos.py','utf8'),/raycast/);assert.equal(fs.existsSync('raycast'),false);});
+
+test('an accepted PIN reports the connection outcome without starting another connect',async()=>{
+  for(const connected of [true,false]){
+    const h=rendererHarness({paired:false,pinReply:{paired:true,pairedProtocol:'Companion',connected,remembered:true}});
+    await new Promise(resolve=>setImmediate(resolve));
+    await h.elements.get('pair').onclick();
+    h.elements.get('pin').value='0123';
+    await h.elements.get('finishPair').onclick();
+    assert.deepEqual(h.requests,['scan','pair','pin']);
+    assert.equal(h.elements.get('badge').textContent,connected ? 'Connected' : 'Disconnected');
+    assert.match(h.elements.get('status').textContent,connected ? /Connected to Living Room/ : /PIN accepted/);
+    assert.equal(h.elements.get('pair').hidden,true);
+  }
+});

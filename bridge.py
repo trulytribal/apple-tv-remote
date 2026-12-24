@@ -1,4 +1,4 @@
-"""Private JSON-lines bridge. Credentials stay in process memory only."""
+"""Private JSON-lines bridge for local Apple TV discovery and control."""
 import asyncio
 import copy
 import json
@@ -6,17 +6,20 @@ import logging
 import sys
 import pyatv
 from pyatv.const import Protocol, PairingRequirement, FeatureName, FeatureState
+from pyatv.exceptions import AuthenticationError, InvalidCredentialsError, PairingError
 
 logging.disable(logging.CRITICAL)
 COMMANDS = {'up': 'Up', 'down': 'Down', 'left': 'Left', 'right': 'Right', 'select': 'Select', 'menu': 'Menu', 'home': 'Home', 'play_pause': 'PlayPause', 'volume_up': 'VolumeUp', 'volume_down': 'VolumeDown'}
+PAIR_PROTOCOLS = (Protocol.Companion, Protocol.MRP, Protocol.AirPlay)
 
 def emit(obj):
     print(json.dumps(obj), flush=True)
 
 class Bridge:
-    def __init__(self):
+    def __init__(self, export_credentials=False):
         self.devices = {}
         self.credentials = {}
+        self.export_credentials = export_credentials
         self.atv = None
         self.pairing = None
         self.pair_device = None
@@ -41,24 +44,74 @@ class Bridge:
             await asyncio.gather(*atv.close(), return_exceptions=True)
 
     async def cancel_pair(self):
-        if self.pairing:
-            await self.pairing.close()
-        self.pairing = None
+        pairing, self.pairing = self.pairing, None
         self.pair_device = None
+        if pairing:
+            try:
+                await asyncio.wait_for(pairing.close(), timeout=2)
+            except Exception:
+                # Closing a completed or already dropped pairing socket cannot undo authentication.
+                pass
 
     def device(self, ident):
         if ident not in self.devices:
             raise ValueError('device')
         config = copy.deepcopy(self.devices[ident])
         for service in config.services:
-            cred = self.credentials.get((ident, service.protocol))
+            cred = self.credentials.get(self.credential_key(ident, service))
             if cred:
                 config.set_credentials(service.protocol, cred)
         return config
 
+    @staticmethod
+    def credential_key(ident, service):
+        # A different service can take over as the device's main ID between scans.
+        return (service.identifier or ident, service.protocol)
+
+    @staticmethod
+    def device_id(config):
+        companion = config.get_service(Protocol.Companion)
+        return (companion and companion.identifier) or config.identifier or str(config.address)
+
+    def pairing_protocol(self, config, include_saved=False):
+        for protocol in PAIR_PROTOCOLS:
+            service = config.get_service(protocol)
+            if (service and service.enabled and (include_saved or not service.credentials)
+                    and service.pairing in (PairingRequirement.Optional, PairingRequirement.Mandatory)):
+                return protocol.name
+        return None
+
+    async def connect(self, ident):
+        await self.disconnect()
+        config = self.device(ident)
+        protocol = self.pairing_protocol(config)
+        for service in config.services:
+            if service.pairing == PairingRequirement.Mandatory and not service.credentials:
+                service.enabled = False
+        if any(service.enabled for service in config.services):
+            try:
+                self.atv = await asyncio.wait_for(
+                    pyatv.connect(config, asyncio.get_running_loop()), timeout=7)
+            except (AuthenticationError, InvalidCredentialsError):
+                protocol = self.pairing_protocol(self.device(ident), include_saved=True)
+            else:
+                caps = self.capabilities()
+                if any(caps[c] == 'Available' for c in ('up', 'select', 'menu')):
+                    self.connected_id = ident
+                    self.atv.listener = self
+                    return {'connected': True, 'device': ident, 'capabilities': caps}
+                await self.disconnect()
+        return {'connected': False, 'needsPairing': bool(protocol), 'protocol': protocol}
+
     async def handle(self, req):
         action = req.get('action')
         loop = asyncio.get_running_loop()
+        if action == 'restore_credentials' and self.export_credentials:
+            for entry in req['credentials']:
+                protocol = Protocol[entry['protocol']]
+                if protocol in PAIR_PROTOCOLS and entry['credential']:
+                    self.credentials[(entry['device'], protocol)] = entry['credential']
+            return {}
         if action == 'scan':
             hosts = req.get('host')
             if hosts:
@@ -67,9 +120,12 @@ class Bridge:
             configs = await pyatv.scan(loop, timeout=5, hosts=[hosts] if hosts else None)
             # Exclude speakers, computers, and generic AirPlay receivers.
             configs = [c for c in configs if c.device_info.operating_system.name in ('TvOS', 'Legacy') or 'AppleTV' in (c.device_info.raw_model or '')]
-            self.devices = {c.identifier or str(c.address): c for c in configs}
+            found = {self.device_id(c): c for c in configs}
+            if not hosts and not self.connected_id:
+                self.devices.clear()
+            self.devices.update(found)
             return {'devices': [{'id': ident, 'name': c.name, 'address': str(c.address), 'model': c.device_info.model_str,
-                'services': [{'protocol': s.protocol.name, 'pairing': s.pairing.name, 'enabled': s.enabled, 'paired': bool(self.credentials.get((ident, s.protocol)) or s.credentials)} for s in c.services if s.protocol in (Protocol.Companion, Protocol.MRP, Protocol.AirPlay, Protocol.DMAP)]} for ident, c in self.devices.items()]}
+                'services': [{'protocol': s.protocol.name, 'pairing': s.pairing.name, 'enabled': s.enabled, 'paired': bool(self.credentials.get(self.credential_key(ident, s)) or s.credentials)} for s in c.services if s.protocol in (Protocol.Companion, Protocol.MRP, Protocol.AirPlay, Protocol.DMAP)]} for ident, c in found.items()]}
         if action == 'disconnect':
             await self.disconnect()
             return {'connected': False}
@@ -82,51 +138,56 @@ class Bridge:
             config = self.device(ident)
             protocol = Protocol[req['protocol']]
             service = config.get_service(protocol)
-            if not service or service.pairing not in (PairingRequirement.Optional, PairingRequirement.Mandatory):
+            if (not service or not service.enabled or protocol not in PAIR_PROTOCOLS
+                    or service.pairing not in (PairingRequirement.Optional, PairingRequirement.Mandatory)):
                 raise ValueError('protocol')
-            if protocol == Protocol.DMAP:
-                raise NotImplementedError('legacy pairing')
-            self.pairing = await pyatv.pair(config, protocol, loop)
+            self.pairing = await pyatv.pair(config, protocol, loop, name='Apple TV Remote')
             self.pair_device = ident
-            await self.pairing.begin()
-            if not self.pairing.device_provides_pin:
+            try:
+                await self.pairing.begin()
+                if not self.pairing.device_provides_pin:
+                    raise NotImplementedError('device PIN')
+            except (Exception, asyncio.CancelledError):
                 await self.cancel_pair()
-                raise NotImplementedError('device PIN')
+                raise
             return {'pairing': True, 'protocol': protocol.name}
         if action == 'pin':
             if not self.pairing:
                 raise ValueError('no pairing')
             pin = str(req.get('pin', ''))
-            if len(pin) != 4 or not pin.isdigit():
+            if len(pin) != 4 or not pin.isascii() or not pin.isdecimal():
                 raise ValueError('PIN')
-            pairing = self.pairing
+            pairing, ident = self.pairing, self.pair_device
             try:
                 pairing.pin(int(pin))
-                await pairing.finish()
+                await asyncio.wait_for(pairing.finish(), timeout=12)
                 if not pairing.has_paired or not pairing.service.credentials:
-                    raise RuntimeError('not paired')
-                self.credentials[(self.pair_device, pairing.service.protocol)] = pairing.service.credentials
-                return {'paired': True, 'protocol': pairing.service.protocol.name}
+                    raise PairingError('not paired')
+                protocol = pairing.service.protocol
+                credential = pairing.service.credentials
+                key = self.credential_key(ident, pairing.service)
+                self.credentials[key] = credential
+                if self.export_credentials:
+                    emit({'event': 'credential', 'device': key[0], 'protocol': protocol.name,
+                          'credential': credential})
             finally:
                 await self.cancel_pair()
+            result = {'paired': True, 'pairedProtocol': protocol.name}
+            for delay in (0, 0.4, 1):
+                if delay:
+                    await asyncio.sleep(delay)
+                try:
+                    connection = await self.connect(ident)
+                except (OSError, TimeoutError):
+                    continue
+                except Exception:
+                    break
+                if connection['connected']:
+                    return {**result, **connection}
+            return {**result, 'connected': False}
         if action == 'connect':
             await self.cancel_pair()
-            await self.disconnect()
-            ident = req['device']
-            config = self.device(ident)
-            for s in config.services:
-                if s.pairing == PairingRequirement.Mandatory and not s.credentials:
-                    s.enabled = False
-            if not any(s.enabled for s in config.services):
-                return {'connected': False, 'needsPairing': True}
-            self.atv = await pyatv.connect(config, loop)
-            self.atv.listener = self
-            caps = self.capabilities()
-            if not any(caps[c] == 'Available' for c in ('up', 'select', 'menu')):
-                await self.disconnect()
-                return {'connected': False, 'needsPairing': True}
-            self.connected_id = ident
-            return {'connected': True, 'device': ident, 'capabilities': caps}
+            return await self.connect(req['device'])
         if action == 'command':
             command = req.get('command')
             if command not in COMMANDS:
@@ -147,7 +208,7 @@ class Bridge:
 ERRORS = {'AuthenticationError': 'Authentication failed. Pair this Apple TV again.', 'PairingError': 'Pairing failed. Start pairing again and enter the new PIN shown on the TV.', 'InvalidCredentialsError': 'Credentials were rejected. Pair again.', 'ConnectionRefusedError': 'Apple TV refused the connection. Wake it with its remote, then retry.', 'TimeoutError': 'Apple TV did not respond. Check that your Mac and TV are on the same network, then retry.', 'NotImplementedError': 'This feature or pairing method is not supported by this device. Try Companion or AirPlay pairing.', 'ValueError': 'Invalid selection or PIN. Rescan, select the TV, and enter its four-digit PIN.', 'ConnectionError': 'Disconnected. Connect to the Apple TV again.'}
 
 async def main():
-    bridge = Bridge()
+    bridge = Bridge(export_credentials='--remember-pairing' in sys.argv[1:])
     emit({'event': 'ready'})
     try:
         while line := await asyncio.to_thread(sys.stdin.readline):

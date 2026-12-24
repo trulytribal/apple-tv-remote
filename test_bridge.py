@@ -1,8 +1,11 @@
 import unittest
+from ipaddress import IPv4Address
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from bridge import Bridge, COMMANDS
 from pyatv.const import Protocol, PairingRequirement, FeatureState
+from pyatv.conf import AppleTV, ManualService
+from pyatv.exceptions import PairingError
 
 class BridgeTests(unittest.IsolatedAsyncioTestCase):
     async def test_commands_require_connection_and_allowlist(self):
@@ -43,29 +46,68 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(b.atv)
         self.assertEqual(emit.call_args.args[0]['event'],'disconnected')
 
-    async def test_pair_success_keeps_secret_in_memory_and_closes(self):
-        b = Bridge()
-        p = SimpleNamespace(pin=lambda n: None, finish=AsyncMock(), close=AsyncMock(), has_paired=True, service=SimpleNamespace(protocol=Protocol.Companion, credentials='test-secret'))
+    async def test_accepted_pin_survives_cleanup_error_and_first_connection_failure(self):
+        b = Bridge(export_credentials=True)
+        p = SimpleNamespace(pin=Mock(), finish=AsyncMock(), close=AsyncMock(side_effect=OSError()), has_paired=True, service=SimpleNamespace(identifier='tv', protocol=Protocol.Companion, credentials='test-secret'))
         b.pairing, b.pair_device = p, 'tv'
-        result = await b.handle({'action': 'pin', 'pin':'1234'})
-        self.assertEqual(result, {'paired': True, 'protocol': 'Companion'})
+        connection = {'connected': True, 'device': 'tv'}
+        with patch.object(b, 'connect', AsyncMock(side_effect=[ConnectionRefusedError(), connection])) as connect, patch('bridge.emit') as emit:
+            result = await b.handle({'action': 'pin', 'pin':'0123'})
+        self.assertEqual(result, {'paired': True, 'pairedProtocol': 'Companion', **connection})
         self.assertNotIn('test-secret', str(result))
         self.assertEqual(b.credentials[('tv', Protocol.Companion)], 'test-secret')
+        self.assertEqual(emit.call_args.args[0]['credential'], 'test-secret')
+        self.assertEqual(connect.await_count, 2)
+        p.pin.assert_called_once_with(123)
         p.close.assert_awaited_once()
         self.assertIsNone(b.pairing)
+
+    async def test_accepted_pin_remains_paired_if_connection_stays_offline(self):
+        b = Bridge()
+        p = SimpleNamespace(pin=Mock(), finish=AsyncMock(), close=AsyncMock(), has_paired=True, service=SimpleNamespace(identifier='tv', protocol=Protocol.Companion, credentials='test-secret'))
+        b.pairing, b.pair_device = p, 'tv'
+        with patch.object(b, 'connect', AsyncMock(side_effect=TimeoutError())) as connect:
+            result = await b.handle({'action': 'pin', 'pin':'1234'})
+        self.assertEqual(result, {'paired': True, 'pairedProtocol': 'Companion', 'connected': False})
+        self.assertEqual(b.credentials[('tv', Protocol.Companion)], 'test-secret')
+        self.assertEqual(connect.await_count, 3)
+
+    async def test_relaunch_restores_credentials_before_connecting(self):
+        b = Bridge(export_credentials=True)
+        config = AppleTV(IPv4Address('192.0.2.2'), 'TV')
+        config.add_service(ManualService('companion-id', Protocol.Companion, 1234, {},
+                                         pairing_requirement=PairingRequirement.Mandatory))
+        config.add_service(ManualService('airplay-id', Protocol.AirPlay, 1235, {},
+                                         pairing_requirement=PairingRequirement.Mandatory))
+        self.assertEqual(config.identifier, 'airplay-id')
+        ident = b.device_id(config)
+        self.assertEqual(ident, 'companion-id')
+        b.devices[ident] = config
+        atv = SimpleNamespace(features=SimpleNamespace(get_feature=lambda f: SimpleNamespace(state=FeatureState.Available)))
+        with patch('bridge.pyatv.connect', AsyncMock(return_value=atv)) as connect:
+            first = await b.handle({'action': 'connect', 'device': ident})
+            self.assertEqual(first, {'connected': False, 'needsPairing': True, 'protocol': 'Companion'})
+            connect.assert_not_called()
+            await b.handle({'action': 'restore_credentials', 'credentials': [
+                {'device': 'companion-id', 'protocol': 'Companion', 'credential': 'saved-credential'}
+            ]})
+            result = await b.handle({'action': 'connect', 'device': ident})
+        self.assertTrue(result['connected'])
+        self.assertEqual(connect.call_args.args[0].get_service(Protocol.Companion).credentials,
+                         'saved-credential')
 
     async def test_pair_failure_never_claims_success(self):
         b = Bridge()
         p = SimpleNamespace(pin=lambda n: None, finish=AsyncMock(), close=AsyncMock(), has_paired=False, service=SimpleNamespace(protocol=Protocol.Companion, credentials=None))
         b.pairing, b.pair_device = p, 'tv'
-        with self.assertRaises(RuntimeError):
+        with self.assertRaises(PairingError):
             await b.handle({'action':'pin', 'pin':'1234'})
         self.assertEqual(b.credentials, {})
         p.close.assert_awaited_once()
 
     async def test_scan_filters_speakers_and_never_returns_credentials(self):
         def config(ident, os):
-            return SimpleNamespace(identifier=ident, address='192.168.1.2', name=ident, device_info=SimpleNamespace(operating_system=SimpleNamespace(name=os), raw_model='AppleTV14,1' if os=='TvOS' else 'Audio', model_str='TV'), get_service=lambda p:None, services=[SimpleNamespace(protocol=Protocol.AirPlay, pairing=PairingRequirement.Mandatory, enabled=True, credentials='private')])
+            return SimpleNamespace(identifier=ident, address='192.168.1.2', name=ident, device_info=SimpleNamespace(operating_system=SimpleNamespace(name=os), raw_model='AppleTV14,1' if os=='TvOS' else 'Audio', model_str='TV'), get_service=lambda p:None, services=[SimpleNamespace(identifier=ident, protocol=Protocol.AirPlay, pairing=PairingRequirement.Mandatory, enabled=True, credentials='private')])
         b=Bridge()
         with patch('bridge.pyatv.scan',AsyncMock(return_value=[config('tv','TvOS'),config('speaker','Unknown')])):
             result=await b.handle({'action':'scan'})

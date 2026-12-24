@@ -1,4 +1,4 @@
-const {app, BrowserWindow, ipcMain, dialog} = require('electron');
+const {app, BrowserWindow, ipcMain, dialog, safeStorage} = require('electron');
 const {spawn} = require('node:child_process');
 const readline = require('node:readline');
 const path = require('node:path');
@@ -8,6 +8,29 @@ const {normalize} = require('./preferences.js');
 let preferences;
 function readPreferences(){try{return normalize(JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'preferences.json'),'utf8')));}catch{return normalize({});}}
 let commandTail=Promise.resolve();
+let credentials = [];
+let credentialSaved = false;
+
+function credentialFile() {return path.join(app.getPath('userData'), 'pairing.enc');}
+function loadCredentials() {
+  try {
+    if (safeStorage.isEncryptionAvailable()) {
+      credentials = JSON.parse(safeStorage.decryptString(fs.readFileSync(credentialFile())));
+    }
+  } catch {}
+}
+function rememberCredential({device, protocol, credential}) {
+  credentials = credentials.filter(entry => entry.device !== device || entry.protocol !== protocol);
+  credentials.push({device, protocol, credential});
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return false;
+    const destination = credentialFile();
+    fs.mkdirSync(path.dirname(destination), {recursive:true});
+    fs.writeFileSync(destination + '.tmp', safeStorage.encryptString(JSON.stringify(credentials)), {mode:0o600});
+    fs.renameSync(destination + '.tmp', destination);
+    return true;
+  } catch {return false;}
+}
 
 let win, bridge, nextId = 0;
 const pending = new Map();
@@ -30,19 +53,23 @@ function rawRequest(payload) {
     if (!bridge || bridge.exitCode !== null || !bridge.stdin.writable) return reject(new Error('Bridge is offline. Restart the app.'));
     const id = ++nextId;
     const timer = setTimeout(() => {pending.delete(id); reject(new Error('Request timed out. Restart the app and retry.'));}, 45000);
-    pending.set(id, {resolve, reject, timer});
+    pending.set(id, {resolve, reject, timer, action:payload.action});
+    if (payload.action === 'pin') credentialSaved = false;
     bridge.stdin.write(JSON.stringify({...payload, id}) + '\n');
   });
 }
 function startBridge() {
-  bridge = spawn(path.join(backendRoot, '.venv/bin/python'), ['-u', path.join(__dirname, 'bridge.py')], {cwd: backendRoot, stdio: ['pipe', 'pipe', 'pipe']});
+  bridge = spawn(path.join(backendRoot, '.venv/bin/python'), ['-u', path.join(__dirname, 'bridge.py'), '--remember-pairing'], {cwd: backendRoot, stdio: ['pipe', 'pipe', 'pipe']});
   readline.createInterface({input: bridge.stdout}).on('line', line => {
     let msg; try {msg = JSON.parse(line);} catch {return;}
+    if (msg.event === 'credential') {credentialSaved = rememberCredential(msg); return;}
     if (msg.event) {win?.webContents.send('bridge-event', msg); return;}
     const p = pending.get(msg.id); if (!p) return;
     clearTimeout(p.timer); pending.delete(msg.id);
-    if (msg.ok) p.resolve(msg.result); else p.reject(new Error(msg.error));
+    if (msg.ok) p.resolve(p.action === 'pin' ? {...msg.result, remembered:credentialSaved} : msg.result);
+    else p.reject(new Error(msg.error));
   });
+  rawRequest({action:'restore_credentials', credentials}).catch(()=>{});
   // Never print library stderr: it can contain sensitive protocol details.
   bridge.stderr.resume();
   const failed = () => {
@@ -64,13 +91,14 @@ if(ownsInstance)app.whenReady().then(() => {
     if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) throw new Error('Invalid caller');
     if (!payload || !['scan','connect','disconnect','pair','pin','cancel_pair','command'].includes(payload.action)) throw new Error('Invalid action');
     if (payload.action === 'pair') {
-      const answer = await dialog.showMessageBox(win, {type:'question', buttons:['Cancel','Pair Apple TV'], defaultId:0, cancelId:0, message:'Allow this Mac to control the selected Apple TV?', detail:'Pairing grants remote access on the Apple TV. This quick version keeps credentials only until you quit. You can revoke the grant in Apple TV Settings > Remotes and Devices > Remote App and Devices.'});
+      const answer = await dialog.showMessageBox(win, {type:'question', buttons:['Cancel','Pair Apple TV'], defaultId:0, cancelId:0, message:'Allow this Mac to control the selected Apple TV?', detail:'This Mac remembers the pairing. You can revoke access in Apple TV Settings > Remotes and Devices > Remote App and Devices.'});
       if (answer.response !== 1) return {cancelled:true};
     }
     if(payload.keyboard && !win.isFocused())throw new Error('Focus the remote to use keyboard controls.');
     return request(payload);
   });
   preferences=readPreferences();
+  loadCredentials();
   ipcMain.handle('preferences-get', event => {
     if(event.sender!==win.webContents || event.senderFrame!==win.webContents.mainFrame)throw new Error('Invalid caller');
     return preferences;

@@ -8,7 +8,9 @@ Run from this folder:
 npm start
 ```
 
-Select your Apple TV. Click Pair and approve the access grant, then enter the PIN shown on the TV. Pair Companion first for navigation. Click Connect. AirPlay pairing can add playback controls. Pairing credentials stay in memory and are never logged or saved. Pair again after quitting. The Apple TV can retain its remote grant; revoke it under Settings > Remotes and Devices > Remote App and Devices.
+Select your Apple TV and click Connect. If the TV requires setup, click Pair, approve the access grant, and enter the code shown on the TV. The app connects automatically after the TV accepts the code. If the connection is unavailable, use Connect to retry. Pair Companion first for navigation. AirPlay pairing can add playback controls.
+
+The app encrypts saved pairing credentials with macOS Keychain-backed storage and reuses them after quitting. Revoke remote access under Settings > Remotes and Devices > Remote App and Devices on the Apple TV.
 
 Keyboard controls work only while the remote window is in the foreground. Arrow keys navigate, Enter selects, Esc goes back, H opens Home, and Space plays or pauses. Use the gear icon to record custom shortcuts and choose a predefined gradient theme. Preferences save locally and survive restarts; Reset defaults restores the original shortcuts and Midnight theme. Settings and text inputs do not send keyboard commands to the TV. Volume buttons appear only when pyatv reports support and availability. No power controls are included. This version supports modern on-TV PIN pairing. Legacy DMAP pairing is not implemented.
 
@@ -31,7 +33,7 @@ API references: https://pyatv.dev/development/scan_pair_and_connect/ and https:/
 
 The local app is installed at `~/Applications/Apple TV Remote.app`. Open it from Finder or Spotlight. There are no Raycast control scripts, global shortcuts, or control socket.
 
-This Mac-only local bundle includes Electron and a snapshot of the app code. It uses this project's `.venv` and the installed Python 3.13 runtime. Keep this project folder in place. TV credentials are still session-only; pairing is required after quitting.
+This Mac-only local bundle includes Electron and a snapshot of the app code. It uses this project's `.venv` and the installed Python 3.13 runtime. Keep this project folder in place.
 
 Git records the source history locally. `v0.1.0` is the pre-installation baseline, `v0.2.0` adds this installer, and `v0.2.1` fixes packaged bridge startup. The private repository is https://github.com/trulytribal/apple-tv-remote. `v0.3.0` adds foreground-only keyboard controls, shortcut customization, and saved gradient colors. `v0.3.1` replaces color pickers with Midnight (original), Ocean, Forest, Sunset, and Graphite themes. Older color preferences revert to Midnight while custom keyboard shortcuts are kept.
 
