@@ -3,10 +3,13 @@ const {spawn} = require('node:child_process');
 const readline = require('node:readline');
 const path = require('node:path');
 const fs = require('node:fs');
-const appRoot = path.join(__dirname, '..');
-// The installed app runs Python from the project folder that built it.
-const installedFrom = path.join(appRoot, 'backend-root.json');
-const backendRoot = fs.existsSync(installedFrom) ? JSON.parse(fs.readFileSync(installedFrom, 'utf8')).path : appRoot;
+// The packaged app carries the bridge as its own program. From source, it runs in the project's Python.
+const [bridgeProgram, bridgeArgs] = app.isPackaged
+  ? [path.join(process.resourcesPath, 'bridge/bridge'), []]
+  : [path.join(__dirname, '../.venv/bin/python'), ['-u', path.join(__dirname, 'bridge.py')]];
+const isMac = process.platform === 'darwin';
+// Electron only looks for a keyring on desktops it knows, and Hyprland is not one of them.
+if (process.platform === 'linux' && !/KDE/.test(process.env.XDG_CURRENT_DESKTOP || '')) app.commandLine.appendSwitch('password-store', 'gnome-libsecret');
 const {normalize, themes} = require('./preferences.js');
 let preferences;
 function readPreferences(){try{return normalize(JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'preferences.json'),'utf8')));}catch{return normalize({});}}
@@ -58,7 +61,7 @@ function rawRequest(payload) {
   });
 }
 function startBridge() {
-  bridge = spawn(path.join(backendRoot, '.venv/bin/python'), ['-u', path.join(__dirname, 'bridge.py'), '--remember-pairing'], {cwd: backendRoot, stdio: ['pipe', 'pipe', 'pipe']});
+  bridge = spawn(bridgeProgram, [...bridgeArgs, '--remember-pairing'], {stdio: ['pipe', 'pipe', 'pipe']});
   readline.createInterface({input: bridge.stdout}).on('line', line => {
     let msg; try {msg = JSON.parse(line);} catch {return;}
     if (msg.event === 'credential') {credentialSaved = rememberCredential(msg); return;}
@@ -84,14 +87,14 @@ if(!ownsInstance)app.quit();
 app.on('second-instance',()=>{if(win){win.show();win.focus();}});
 if(ownsInstance)app.whenReady().then(() => {
   preferences=readPreferences();
-  win = new BrowserWindow({width:308, height:690, resizable:false, maximizable:false, fullscreenable:false, titleBarStyle:'hiddenInset', trafficLightPosition:{x:18, y:18}, title:'Apple TV Remote', backgroundColor:themes[preferences.theme].colors.shell, webPreferences:{preload:path.join(__dirname,'preload.cjs'), contextIsolation:true, nodeIntegration:false, sandbox:true}});
+  win = new BrowserWindow({width:308, height:690, resizable:false, maximizable:false, fullscreenable:false, ...(isMac ? {titleBarStyle:'hiddenInset', trafficLightPosition:{x:18, y:18}} : {frame:false}), title:'Apple TV Remote', backgroundColor:themes[preferences.theme].colors.shell, webPreferences:{preload:path.join(__dirname,'preload.cjs'), contextIsolation:true, nodeIntegration:false, sandbox:true}});
   win.webContents.setWindowOpenHandler(() => ({action:'deny'}));
   win.webContents.on('will-navigate', e => e.preventDefault());
   ipcMain.handle('remote', async (event, payload) => {
     if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) throw new Error('Invalid caller');
     if (!payload || !['scan','connect','disconnect','pair','pin','cancel_pair','command'].includes(payload.action)) throw new Error('Invalid action');
     if (payload.action === 'pair') {
-      const answer = await dialog.showMessageBox(win, {type:'question', buttons:['Cancel','Pair Apple TV'], defaultId:0, cancelId:0, message:'Allow this Mac to control the selected Apple TV?', detail:'This Mac remembers the pairing. You can revoke access in Apple TV Settings > Remotes and Devices > Remote App and Devices.'});
+      const answer = await dialog.showMessageBox(win, {type:'question', buttons:['Cancel','Pair Apple TV'], defaultId:0, cancelId:0, message:'Allow this computer to control the selected Apple TV?', detail:'This computer remembers the pairing. You can revoke access in Apple TV Settings > Remotes and Devices > Remote App and Devices.'});
       if (answer.response !== 1) return {cancelled:true};
     }
     if(payload.keyboard && !win.isFocused())throw new Error('Focus the remote to use keyboard controls.');

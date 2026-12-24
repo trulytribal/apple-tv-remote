@@ -1,0 +1,35 @@
+name: Linux build
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  linux:
+    strategy:
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 24, cache: npm}
+      - uses: astral-sh/setup-uv@v6
+      - run: npm ci && npx install-electron
+      - name: Test
+        run: |
+          uv venv --python 3.13 .venv && uv pip install -r requirements.txt
+          npm run test:app && npm run test:bridge
+          xvfb-run -a npm run test:ui -- --no-sandbox
+      - run: npm run build:linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ runner.arch }}
+          path: dist/*.tar.gz
+      - name: Attach to the release
+        if: github.ref_type == 'tag'
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --generate-notes || true
+          gh release upload "$GITHUB_REF_NAME" dist/*.tar.gz --clobber

@@ -1,6 +1,6 @@
 # Apple TV Remote
 
-A slim Apple TV remote for your Mac. Control your TV with the mouse or, better, the keyboard.
+A slim Apple TV remote for macOS and Linux. Control your TV with the mouse or, better, the keyboard.
 
 ![The remote in two finishes, the TV chooser, and settings](docs/screenshot.png)
 
@@ -9,32 +9,19 @@ A slim Apple TV remote for your Mac. Control your TV with the mouse or, better, 
 - **Yours to adjust.** Change any shortcut and pick from five finishes.
 - **Local only.** The app talks to your Apple TV over your own network. There is no account and no server.
 
-## Requirements
-
-- A Mac with Python 3.13 and Node.js 24
-- An Apple TV on the same network that shows a pairing code on screen
-
-These are the versions the app is developed on. Others may work.
-
 ## Install
 
-```sh
-git clone https://github.com/trulytribal/apple-tv-remote.git
-cd apple-tv-remote
-python3.13 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-npm ci
-npx install-electron
-npm run install:mac
-```
+You need an Apple TV on the same network that shows a pairing code on screen.
 
-This puts **Apple TV Remote** in `~/Applications`, so you can open it from Spotlight, Raycast, or Finder. The installed app uses the Python environment in this folder, so keep the folder where it is.
+**Mac (Apple silicon):** download the `.dmg` from [Releases](https://github.com/trulytribal/apple-tv-remote/releases), open it, and drag the app to Applications.
 
-To run it without installing, use `npm start`.
+**Omarchy and Arch Linux:** download [`linux/PKGBUILD`](linux/PKGBUILD) into an empty folder and run `makepkg -si` there.
+
+**Other Linux:** download the `.tar.gz` from [Releases](https://github.com/trulytribal/apple-tv-remote/releases), unpack it, and run `apple-tv-remote`.
 
 ## First connection
 
-1. Open the app and allow Local Network access if macOS asks.
+1. Open the app. On a Mac, allow Local Network access if asked.
 2. Choose your Apple TV and click **Connect**.
 3. Approve pairing, then enter the four-digit code shown on the TV.
 
@@ -57,7 +44,7 @@ Volume buttons appear when your Apple TV reports that it can control volume.
 
 ## Pairing data
 
-Pairing credentials are encrypted with a key held in your macOS Keychain and stored in `~/Library/Application Support/Apple TV Remote`. macOS may ask for Keychain access after you install an update, because each build is signed locally.
+Pairing credentials are encrypted with a key held in the macOS Keychain or your Linux keyring. On Linux, a keyring such as GNOME Keyring must be running, or you will need to pair each time.
 
 To revoke access, open Settings → Remotes and Devices → Remote App and Devices on the Apple TV.
 
@@ -69,20 +56,36 @@ The app is an Electron window that sends commands to a small Python process, whi
 | --- | --- |
 | `src/` | The app: window, interface, and Python bridge |
 | `tests/` | App logic, bridge, and keyboard tests |
-| `scripts/` | macOS build and install script |
+| `scripts/` | Packaging scripts |
+| `linux/` | Desktop entry and Arch package recipe |
 | `assets/` | App icon |
 
+Running from source needs Node.js 24 and Python 3.13:
+
 ```sh
-npm start            # run from source
-npm test             # run every test
-npm run install:mac  # build and install to ~/Applications
+git clone https://github.com/trulytribal/apple-tv-remote.git
+cd apple-tv-remote
+python3.13 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+npm ci
+npx install-electron
+npm start
 ```
 
-The tests use a simulated Apple TV, so you don't need a real one. `npm run install:mac` moves the previously installed version to `dist/`. Quit and reopen the app to load an update.
+| Command | Result |
+| --- | --- |
+| `npm test` | Run every test |
+| `npm run build:mac` | Build the `.dmg` |
+| `npm run build:linux` | Build the `.tar.gz`, on Linux |
+| `npm run install:mac` | Build and install to `~/Applications` |
+
+Packaging also needs [uv](https://docs.astral.sh/uv/), which supplies the Python that ships inside the app.
+
+The tests use a simulated Apple TV, so you don't need a real one.
 
 ## Limitations
 
-- macOS only.
+- No Windows version.
 - No power control.
 - Older Apple TVs that use the legacy DMAP pairing method are not supported.
 

@@ -1,8 +1,8 @@
 {
   "name": "apple-tv-remote",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
-  "description": "A slim, keyboard-friendly Apple TV remote for your Mac",
+  "description": "A slim, keyboard-friendly Apple TV remote",
   "main": "src/main.cjs",
   "scripts": {
     "start": "electron .",
@@ -10,12 +10,70 @@
     "test:app": "node --test tests/app.test.cjs",
     "test:bridge": "PYTHONPATH=src .venv/bin/python -B -m unittest discover -s tests",
     "test:ui": "electron tests/ui.cjs",
-    "build:mac": ".venv/bin/python scripts/build_macos.py",
-    "install:mac": ".venv/bin/python scripts/build_macos.py --install"
+    "install:mac": "scripts/install_mac.sh",
+    "build:bridge": "scripts/build_bridge.sh",
+    "build:mac": "npm run build:bridge && electron-builder --mac --publish never",
+    "build:linux": "npm run build:bridge && electron-builder --linux --publish never"
   },
   "devDependencies": {
-    "electron": "44.5.1"
+    "electron": "44.5.1",
+    "electron-builder": "^26.18.0"
   },
   "productName": "Apple TV Remote",
-  "license": "MIT"
+  "license": "MIT",
+  "desktopName": "apple-tv-remote.desktop",
+  "homepage": "https://github.com/trulytribal/apple-tv-remote",
+  "author": "trulytribal",
+  "build": {
+    "appId": "com.evolution.apple-tv-remote",
+    "artifactName": "apple-tv-remote-${version}-${os}-${arch}.${ext}",
+    "files": [
+      "src/**",
+      "!src/bridge.py",
+      "!**/__pycache__"
+    ],
+    "extraResources": [
+      {
+        "from": "build/dist/bridge",
+        "to": "bridge"
+      }
+    ],
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "icon": "assets/icon.icns",
+      "category": "public.app-category.entertainment",
+      "hardenedRuntime": true,
+      "extendInfo": {
+        "NSLocalNetworkUsageDescription": "Discover and control your Apple TV on the local network.",
+        "NSBonjourServices": [
+          "_companion-link._tcp",
+          "_airplay._tcp",
+          "_mediaremotetv._tcp"
+        ]
+      }
+    },
+    "linux": {
+      "target": [
+        "tar.gz"
+      ],
+      "executableName": "apple-tv-remote",
+      "icon": "assets/icon.png",
+      "extraResources": [
+        {
+          "from": "assets/icon.png",
+          "to": "apple-tv-remote.png"
+        },
+        {
+          "from": "linux/apple-tv-remote.desktop",
+          "to": "apple-tv-remote.desktop"
+        },
+        {
+          "from": "LICENSE",
+          "to": "LICENSE"
+        }
+      ]
+    }
+  }
 }

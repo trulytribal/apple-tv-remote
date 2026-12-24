@@ -112,7 +112,7 @@ async function finishPair() {
     if (service) service.paired = true;
     needsPairing = false;
     renderProtocols(); showConnection(result);
-    status([connected ? '' : 'Code accepted. Select Connect to try again.', result.remembered === false ? 'macOS could not save this pairing.' : ''].filter(Boolean).join(' '));
+    status([connected ? '' : 'Code accepted. Select Connect to try again.', result.remembered === false ? 'This pairing could not be saved.' : ''].filter(Boolean).join(' '));
   }
   update();
 }

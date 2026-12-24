@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Apple TV Remote
+Comment=Control your Apple TV from your keyboard
+Exec=apple-tv-remote
+Icon=apple-tv-remote
+Categories=AudioVideo;Video;
+Keywords=tv;remote;airplay;
+StartupWMClass=apple-tv-remote

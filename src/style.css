@@ -1,7 +1,7 @@
 /* The window is the remote: one coloured shell with dark keys set into it. */
 :root {
   color-scheme: dark;
-  font: 13px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --shell: #2f3c6e;
   --key: #0f1426;
   --accent: #94b4ff;
