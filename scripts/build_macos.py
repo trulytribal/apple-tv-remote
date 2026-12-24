@@ -9,7 +9,7 @@ import subprocess
 parser = argparse.ArgumentParser()
 parser.add_argument('--install', action='store_true')
 args = parser.parse_args()
-root = Path(__file__).resolve().parent
+root = Path(__file__).resolve().parent.parent
 package = json.loads((root / 'package.json').read_text())
 version = package['version']
 bundle = root / 'dist' / version / 'Apple TV Remote.app'
@@ -26,14 +26,13 @@ subprocess.run(['/usr/bin/ditto', str(source), str(bundle)], check=True)
 resources = bundle / 'Contents/Resources'
 app = resources / 'app'
 app.mkdir()
-files = ['package.json','main.cjs','preload.cjs','index.html','renderer.js','style.css','command-queue.js','preferences.js','bridge.py']
-for name in files:
-    shutil.copy2(root / name, app / name)
+shutil.copy2(root / 'package.json', app / 'package.json')
+shutil.copytree(root / 'src', app / 'src', ignore=shutil.ignore_patterns('__pycache__', '.DS_Store'))
 (app / 'backend-root.json').write_text(json.dumps({'path': str(root)}) + '\n')
 (resources / 'evolution-local-install.json').write_text(json.dumps({'project':str(root),'version':version})+'\n')
 (resources / 'default_app.asar').unlink(missing_ok=True)
 (resources / 'electron.icns').unlink(missing_ok=True)
-shutil.copy2(root / 'icon.icns', resources / 'icon.icns')
+shutil.copy2(root / 'assets/icon.icns', resources / 'icon.icns')
 plist_path = bundle / 'Contents/Info.plist'
 with plist_path.open('rb') as stream:
     plist = plistlib.load(stream)

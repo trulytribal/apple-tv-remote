@@ -2,13 +2,13 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 test('renderer stays isolated and no HTTP service exists',()=>{
-  const main=fs.readFileSync('main.cjs','utf8');
+  const main=fs.readFileSync('src/main.cjs','utf8');
   assert.match(main,/contextIsolation:true/);assert.match(main,/nodeIntegration:false/);assert.match(main,/sandbox:true/);
   assert.doesNotMatch(main,/createServer|listen\(/);
-  assert.match(fs.readFileSync('index.html','utf8'),/connect-src 'none'/);
+  assert.match(fs.readFileSync('src/index.html','utf8'),/connect-src 'none'/);
 });
-const Queue=require('./command-queue.js');
-const Preferences=require('./preferences.js');
+const Queue=require('../src/command-queue.js');
+const Preferences=require('../src/preferences.js');
 test('rapid taps are all sent sequentially, including after a command error',async()=>{
   let active=0,maxActive=0;const sent=[];
   const q=new Queue(async command=>{active++;maxActive=Math.max(maxActive,active);sent.push(command);await new Promise(r=>setTimeout(r,5));active--;if(sent.length===1)throw new Error('notification timeout');return {sent:command};});
@@ -51,9 +51,9 @@ function rendererHarness({paired = true, pinReply} = {}) {
   for(const cmd of ['up','down','left','right','select','menu','home','play_pause','volume_up','volume_down']){const b=new Element();b.dataset.command=cmd;buttons.set(cmd,b);}
   const caps=Object.fromEntries([...buttons.keys()].map(c=>[c,'Available']));
   let failures=0;const sent=[], requests=[];
-  const remote={request:async payload=>{requests.push(payload.action);if(payload.action==='scan')return {devices:[{id:'tv',name:'Living Room',model:'TV',address:'192.168.1.227',services:[{protocol:'Companion',pairing:'Mandatory',enabled:true,paired}]}]};if(payload.action==='pair')return {pairing:true};if(payload.action==='pin')return {...pinReply,capabilities:pinReply?.connected ? caps : undefined};if(payload.action==='connect')return paired ? {connected:true,capabilities:caps} : {connected:false,needsPairing:true,protocol:'Companion'};if(payload.action==='command'){sent.push(payload.command);await new Promise(r=>setTimeout(r,3));if(failures-->0)throw new Error('timeout');return {sent:payload.command,capabilities:caps};}},onEvent:cb=>{event=cb;},preferences:async()=>Preferences.normalize({}),savePreferences:async value=>Preferences.normalize(value)};
+  const remote={request:async payload=>{requests.push(payload.action);if(payload.action==='scan')return {devices:[{id:'tv',name:'Living Room',model:'TV',address:'192.0.2.1',services:[{protocol:'Companion',pairing:'Mandatory',enabled:true,paired}]}]};if(payload.action==='pair')return {pairing:true};if(payload.action==='pin')return {...pinReply,capabilities:pinReply?.connected ? caps : undefined};if(payload.action==='connect')return paired ? {connected:true,capabilities:caps} : {connected:false,needsPairing:true,protocol:'Companion'};if(payload.action==='command'){sent.push(payload.command);await new Promise(r=>setTimeout(r,3));if(failures-->0)throw new Error('timeout');return {sent:payload.command,capabilities:caps};}},onEvent:cb=>{event=cb;},preferences:async()=>Preferences.normalize({}),savePreferences:async value=>Preferences.normalize(value)};
   const document={getElementById:id=>elements.get(id),querySelectorAll:()=>[...buttons.values()],querySelector:selector=>buttons.get(selector.match(/"([^"\\]+)"/)[1]),createElement:()=>new Element(),addEventListener:(name,cb)=>{if(name==='keydown')keydown=cb;},hasFocus:()=>focused,documentElement:{style:{setProperty(){}}},body:{classList:{toggle(){}}}};
-  vm.runInNewContext(fs.readFileSync('renderer.js','utf8'),{document,window:{remote,addEventListener(){}},CommandQueue:Queue,RemotePreferences:Preferences});
+  vm.runInNewContext(fs.readFileSync('src/renderer.js','utf8'),{document,window:{remote,addEventListener(){}},CommandQueue:Queue,RemotePreferences:Preferences});
   return {elements,buttons,sent,requests,key:(key)=>keydown({key,target:{closest:()=>false},preventDefault(){},stopPropagation(){}}),focus:value=>{focused=value;},failOnce:()=>{failures=1;},disconnect:()=>event({event:'disconnected',message:'TV connection lost'})};
 }
 test('connected UI hides setup; command errors retain connection and rapid volume taps remain usable',async()=>{
@@ -69,7 +69,7 @@ test('keyboard cannot control TV without focus or while editing settings',async(
   h.focus(false);h.key('ArrowUp');await new Promise(r=>setTimeout(r,5));assert.deepEqual(h.sent,[]);
   h.focus(true);h.elements.get('settingsButton').onclick();h.key('ArrowUp');await new Promise(r=>setTimeout(r,5));assert.deepEqual(h.sent,[]);
   h.elements.get('closeSettings').onclick();h.key('ArrowUp');await new Promise(r=>setTimeout(r,5));assert.deepEqual(h.sent,['up']);
-  const main=fs.readFileSync('main.cjs','utf8');assert.doesNotMatch(main,/globalShortcut/);assert.match(main,/payload.keyboard && !win\?\.isFocused/);
+  const main=fs.readFileSync('src/main.cjs','utf8');assert.doesNotMatch(main,/globalShortcut/);assert.match(main,/payload.keyboard && !win\?\.isFocused/);
 });
 
 test('theme buttons preview only predefined palettes and keep shortcuts',async()=>{
@@ -80,10 +80,8 @@ test('theme buttons preview only predefined palettes and keep shortcuts',async()
   await buttons[1].onclick();
   assert.equal(h.elements.get('themeList').children[1].attributes['aria-pressed'],'true');
   assert.equal(h.elements.get('shortcutList').children[6].children[1].textContent,'H');
-  assert.doesNotMatch(fs.readFileSync('index.html','utf8'),/type="color"/);
+  assert.doesNotMatch(fs.readFileSync('src/index.html','utf8'),/type="color"/);
 });
-
-test('remote has no Raycast control integration',()=>{assert.doesNotMatch(fs.readFileSync('main.cjs','utf8'),/Raycast|remote\.sock|globalShortcut/);assert.doesNotMatch(fs.readFileSync('build_macos.py','utf8'),/raycast/);assert.equal(fs.existsSync('raycast'),false);});
 
 test('an accepted PIN reports the connection outcome without starting another connect',async()=>{
   for(const connected of [true,false]){

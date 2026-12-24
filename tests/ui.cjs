@@ -25,7 +25,7 @@ async function run() {
   await app.whenReady();
   const win = new BrowserWindow({width:308, height:690, show:false, webPreferences:{preload:__filename, sandbox:false}});
   const page = win.webContents;
-  await win.loadFile(path.join(__dirname, 'index.html'));
+  await win.loadFile(path.join(__dirname, '../src/index.html'));
   page.debugger.attach();
   await page.debugger.sendCommand('Emulation.setFocusEmulationEnabled', {enabled:true});
   await wait(300);

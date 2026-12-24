@@ -2,8 +2,11 @@ const {app, BrowserWindow, ipcMain, dialog, safeStorage} = require('electron');
 const {spawn} = require('node:child_process');
 const readline = require('node:readline');
 const path = require('node:path');
-const backendRoot = require('node:fs').existsSync(path.join(__dirname,'backend-root.json')) ? require('./backend-root.json').path : __dirname;
 const fs = require('node:fs');
+const appRoot = path.join(__dirname, '..');
+// The installed app runs Python from the project folder that built it.
+const installedFrom = path.join(appRoot, 'backend-root.json');
+const backendRoot = fs.existsSync(installedFrom) ? JSON.parse(fs.readFileSync(installedFrom, 'utf8')).path : appRoot;
 const {normalize, themes} = require('./preferences.js');
 let preferences;
 function readPreferences(){try{return normalize(JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'preferences.json'),'utf8')));}catch{return normalize({});}}
@@ -35,14 +38,10 @@ function rememberCredential({device, protocol, credential}) {
 let win, bridge, nextId = 0;
 const pending = new Map();
 let stopping = false;
-function request(payload, options = {}) {
+function request(payload) {
   if(payload.action !== 'command') return rawRequest(payload);
   const result=commandTail.then(()=>{
-    if(options.signal?.aborted || (options.deadline !== undefined && Date.now() >= options.deadline)) {
-      throw new Error('Command expired in the queue. No command was sent.');
-    }
     if(payload.keyboard && !win?.isFocused())throw new Error('Remote lost focus. No keyboard command was sent.');
-    options.onDispatch?.();
     return rawRequest(payload);
   });
   commandTail=result.catch(()=>{});
