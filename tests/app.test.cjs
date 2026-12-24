@@ -33,8 +33,14 @@ test('preferences validate unique shortcuts and preset themes and match exact mo
   assert.equal(Preferences.normalize({shortcuts:{up:'Ctrl+K'}}).shortcuts.up,'Ctrl+K');
   assert.equal(Preferences.fromEvent({key:'k',ctrlKey:true}),'Ctrl+K');
 });
+test('settings saved before the power button keep their shortcuts',()=>{
+  const {power,...shortcuts}=Preferences.defaults.shortcuts;
+  assert.equal(Preferences.normalize({shortcuts}).shortcuts.power,'P');
+  const old=Preferences.normalize({shortcuts:{...shortcuts,play_pause:'P'}}).shortcuts;
+  assert.equal(old.play_pause,'P');assert.equal(old.power,'Shift+P');
+});
 const vm=require('node:vm');
-function rendererHarness({paired = true, pinReply} = {}) {
+function rendererHarness({paired = true, pinReply, power} = {}) {
   const elements=new Map(),buttons=new Map();let event,keydown,focused=true;
   class Element {
     constructor(id=''){this.id=id;this.value='';this.children=[];this.disabled=false;this.hidden=false;this.textContent='';this.dataset={};this.classList={toggle(){}};this.style={setProperty(){}};this.attributes={};}
@@ -48,10 +54,11 @@ function rendererHarness({paired = true, pinReply} = {}) {
   }
   const ids=['badge','devices','protocol','scan','scanHost','host','pair','connect','finishPair','cancelPair','disconnect','volume','pairing','remote','chooser','advanced','emptyHelp','pairOptions','setupSettings','pin','status','setup','deviceName','shortcutList','settings','settingsButton','closeSettings','resetSettings','settingsStatus','themeList'];
   for(const id of ids)elements.set(id,new Element(id));
-  for(const cmd of ['up','down','left','right','select','menu','home','play_pause','volume_up','volume_down']){const b=new Element();b.dataset.command=cmd;buttons.set(cmd,b);}
+  for(const cmd of ['up','down','left','right','select','menu','home','play_pause','volume_up','volume_down','power']){const b=new Element();b.dataset.command=cmd;buttons.set(cmd,b);}
+  elements.set('power',buttons.get('power'));
   const caps=Object.fromEntries([...buttons.keys()].map(c=>[c,'Available']));
   let failures=0;const sent=[], requests=[];
-  const remote={request:async payload=>{requests.push(payload.action);if(payload.action==='scan')return {devices:[{id:'tv',name:'Living Room',model:'TV',address:'192.0.2.1',services:[{protocol:'Companion',pairing:'Mandatory',enabled:true,paired}]}]};if(payload.action==='pair')return {pairing:true};if(payload.action==='pin')return {...pinReply,capabilities:pinReply?.connected ? caps : undefined};if(payload.action==='connect')return paired ? {connected:true,capabilities:caps} : {connected:false,needsPairing:true,protocol:'Companion'};if(payload.action==='command'){sent.push(payload.command);await new Promise(r=>setTimeout(r,3));if(failures-->0)throw new Error('timeout');return {sent:payload.command,capabilities:caps};}},onEvent:cb=>{event=cb;},preferences:async()=>Preferences.normalize({}),savePreferences:async value=>Preferences.normalize(value)};
+  const remote={request:async payload=>{requests.push(payload.action);if(payload.action==='scan')return {devices:[{id:'tv',name:'Living Room',model:'TV',address:'192.0.2.1',services:[{protocol:'Companion',pairing:'Mandatory',enabled:true,paired}]}]};if(payload.action==='pair')return {pairing:true};if(payload.action==='pin')return {...pinReply,capabilities:pinReply?.connected ? caps : undefined};if(payload.action==='connect')return paired ? {connected:true,capabilities:caps,power} : {connected:false,needsPairing:true,protocol:'Companion'};if(payload.action==='command'){sent.push(payload.command);await new Promise(r=>setTimeout(r,3));if(failures-->0)throw new Error('timeout');return {sent:payload.command,capabilities:caps};}},onEvent:cb=>{event=cb;},preferences:async()=>Preferences.normalize({}),savePreferences:async value=>Preferences.normalize(value)};
   const document={getElementById:id=>elements.get(id),querySelectorAll:()=>[...buttons.values()],querySelector:selector=>buttons.get(selector.match(/"([^"\\]+)"/)[1]),createElement:()=>new Element(),addEventListener:(name,cb)=>{if(name==='keydown')keydown=cb;},hasFocus:()=>focused,documentElement:{style:{setProperty(){}}},body:{classList:{toggle(){}}}};
   vm.runInNewContext(fs.readFileSync('src/renderer.js','utf8'),{document,window:{remote,addEventListener(){}},CommandQueue:Queue,RemotePreferences:Preferences});
   return {elements,buttons,sent,requests,key:(key)=>keydown({key,target:{closest:()=>false},preventDefault(){},stopPropagation(){}}),focus:value=>{focused=value;},failOnce:()=>{failures=1;},disconnect:()=>event({event:'disconnected',message:'TV connection lost'})};
@@ -110,4 +117,13 @@ test('Connect starts pairing when the TV asks for it, then opens the remote',asy
   await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(h.requests,['scan','connect','pair','pin']);
   assert.equal(h.elements.get('remote').hidden,false);assert.equal(h.buttons.get('select').disabled,false);
+});
+
+test('power reconnects first, then turns the TV on, and never turns off a TV that is on',async()=>{
+  for(const [power,expected] of [['Off',['power']],['On',[]]]){
+    const h=rendererHarness({power});await new Promise(r=>setTimeout(r,10));
+    h.disconnect();assert.equal(h.elements.get('power').hidden,false);
+    h.key('p');await new Promise(r=>setTimeout(r,20));
+    assert.equal(h.requests.filter(r=>r==='connect').length,2);assert.deepEqual(h.sent,expected);
+  }
 });

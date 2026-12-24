@@ -27,8 +27,13 @@ body {
 }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-header { flex: none; height: 50px; padding: 0 78px; display: grid; place-items: center; -webkit-app-region: drag; }
+header { position: relative; flex: none; height: 50px; padding: 0 78px; display: grid; place-items: center; -webkit-app-region: drag; }
 h1 { margin: 0; max-width: 100%; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#power { position: absolute; top: 9px; right: 12px; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); transition: transform .4s var(--out), background-color .3s, color .3s; }
+#power svg { width: 19px; height: 19px; }
+#power:hover:enabled { color: var(--text); background: var(--well); }
+#power:is(:active, .pressed):enabled { transform: scale(.9); transition-duration: .05s; }
+.off #power { color: var(--key); background: var(--accent); }
 #status { flex: none; min-height: 36px; margin: 0 24px; display: grid; place-items: center; text-align: center; text-wrap: balance; font-size: 12px; line-height: 1.35; color: var(--muted); }
 #status.error { color: #ffd2c4; }
 
@@ -69,6 +74,7 @@ svg .solid { fill: currentColor; }
 .rocker button:is(:active, .pressed):enabled { background-color: color-mix(in oklab, var(--accent) 22%, transparent); transition-duration: .05s; }
 #remote button:disabled { color: color-mix(in oklab, white 34%, var(--key)); }
 #remote .select:disabled { filter: saturate(.35) brightness(.42); }
+.off .select { filter: saturate(.5) brightness(.6); }
 .searching .select { animation: breathe 1.4s ease-in-out infinite alternate; }
 @keyframes breathe { from { filter: saturate(.35) brightness(.42); } to { filter: saturate(.7) brightness(.72); } }
 
@@ -122,7 +128,7 @@ h3 { margin: 14px 0 8px; font-size: 13px; font-weight: 600; }
 .theme-swatch { width: 38px; height: 38px; border-radius: 50%; background: radial-gradient(circle, var(--accent) 0 6px, var(--key) 7px 13px, var(--shell) 14px); box-shadow: 0 0 0 1px rgb(255 255 255 / .25); }
 .theme-option[aria-pressed="true"] { color: var(--text); font-weight: 600; }
 .theme-option[aria-pressed="true"] .theme-swatch { box-shadow: 0 0 0 2px rgb(0 0 0 / .35), 0 0 0 4px white; }
-.shortcut-binding { display: flex; align-items: center; justify-content: space-between; height: 37px; border-bottom: 1px solid var(--line); }
+.shortcut-binding { display: flex; align-items: center; justify-content: space-between; height: 35px; border-bottom: 1px solid var(--line); }
 .shortcut-binding button { min-width: 54px; height: 27px; padding: 0 10px; border-radius: 8px; font-size: 12px; background: var(--key); }
 .shortcut-binding button:hover { color: var(--accent); }
 .shortcut-binding button.recording { color: var(--key); background: var(--accent); }

@@ -1,7 +1,7 @@
 const $ = id => document.getElementById(id);
 const commandButtons = [...document.querySelectorAll('[data-command]')];
 const commandButton = command => document.querySelector(`[data-command="${command}"]`);
-let devices = [], selectedId = null, connected = false, busy = false, caps = {}, pairing = false, needsPairing = false;
+let devices = [], selectedId = null, connected = false, busy = false, caps = {}, power = 'Unknown', pairing = false, needsPairing = false;
 // The remote shows while the app looks for a known TV. The chooser appears only when a person has to act.
 let choosing = false;
 
@@ -31,7 +31,11 @@ function update() {
   $('finishPair').disabled = busy; $('cancelPair').disabled = busy;
   $('disconnect').hidden = !connected;
   $('disconnect').disabled = busy;
+  // The power button also works while disconnected: it connects first, then wakes the TV.
+  $('power').hidden = pairing || (connected ? caps.power !== 'Available' : !isPaired(device));
+  document.body.classList.toggle('off', connected && power === 'Off');
   for (const b of commandButtons) {
+    if (b === $('power')) {b.disabled = busy; continue;}
     const state = caps[b.dataset.command];
     b.disabled = busy || !connected || !(state === 'Available' || (state === 'Unknown' && !b.dataset.command.startsWith('volume_')));
   }
@@ -82,7 +86,7 @@ async function scan(host) {
   status(devices.length ? 'Choose your Apple TV' : 'No Apple TV found', false);
 }
 function showConnection(result) {
-  connected = !!result.connected; caps = result.capabilities || {};
+  connected = !!result.connected; caps = result.capabilities || {}; power = result.power || 'Unknown';
   if (!connected) choosing = true;
   update();
 }
@@ -134,11 +138,15 @@ $('disconnect').onclick = async () => {
 const queue = new CommandQueue(payload => window.remote.request({action:'command', ...payload}));
 async function command(name, keyboard = false) {
   const button = commandButton(name);
-  if (!button || button.disabled) return;
+  if (!button || button.disabled || button.hidden) return;
+  if (name === 'power' && !connected) {
+    await connect();
+    if (!connected || power === 'On') return;
+  }
   try {
     const result = await queue.enqueue({command:name, keyboard});
     if (!result || !connected) return;
-    caps = result.capabilities; status(''); update();
+    caps = result.capabilities; power = result.power || power; status(''); update();
   } catch (e) {
     // A rejected command is not a connection-lost event. Keep the live remote usable.
     if (connected) status(name.startsWith('volume_') ? 'Volume didn’t change. Try again.' : errorText(e), true);
@@ -225,6 +233,7 @@ window.remote.preferences()
   .then(value => {preferences = RemotePreferences.normalize(value); applyColors(); renderSettings();})
   .catch(() => status('Could not load preferences. Defaults are active.', true));
 window.remote.onEvent(msg => {
+  if (msg.event === 'power') {power = msg.power; update();}
   if (msg.event !== 'disconnected') return;
   queue.cancel(); showConnection({}); status(msg.message, true);
 });

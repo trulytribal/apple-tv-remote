@@ -1,16 +1,17 @@
 // Drives the real page in Electron with a fake Apple TV. This file is also its own preload.
 const fakeTV = () => {
   const {contextBridge} = require('electron');
-  const commands = ['up','down','left','right','select','menu','home','play_pause','volume_up','volume_down'];
+  const commands = ['up','down','left','right','select','menu','home','play_pause','volume_up','volume_down','power'];
   const capabilities = Object.fromEntries(commands.map(c => [c, 'Available']));
   const sent = [];
+  let power = 'On';
   const services = [{protocol:'Companion', pairing:'Mandatory', enabled:true, paired:true}];
   contextBridge.exposeInMainWorld('sent', () => sent.splice(0));
   contextBridge.exposeInMainWorld('remote', {
     request: async payload => {
       if (payload.action === 'scan') return {devices:[{id:'tv', name:'Living Room', model:'Apple TV 4K', address:'192.0.2.1', services}]};
-      if (payload.action === 'connect') return {connected:true, capabilities};
-      if (payload.action === 'command') {sent.push(payload.command); return {sent:payload.command, capabilities};}
+      if (payload.action === 'connect') return {connected:true, capabilities, power};
+      if (payload.action === 'command') {sent.push(payload.command); if (payload.command === 'power') power = power === 'On' ? 'Off' : 'On'; return {sent:payload.command, capabilities, power};}
       return {};
     },
     preferences: async () => ({}), savePreferences: async value => value, onEvent: () => {}
@@ -60,6 +61,12 @@ async function run() {
   await press('Escape');
   assert.equal(await js('settings.open'), false, 'Escape closes settings');
   assert.deepEqual(await press('Return'), ['select'], 'Enter selects after escaping settings');
+  const off = () => js("document.body.classList.contains('off')");
+  assert.deepEqual(await click('#power'), ['power'], 'the power button turns the TV off');
+  assert.equal(await off(), true, 'the remote shows that the TV is off');
+  assert.deepEqual(await press('Return'), ['select'], 'Enter selects after clicking power');
+  assert.deepEqual(await press('P'), ['power'], 'P turns the TV back on');
+  assert.equal(await off(), false);
   console.log('ui-test: keyboard controls pass');
 }
 

@@ -5,13 +5,13 @@ import json
 import logging
 import sys
 import pyatv
-from pyatv.const import Protocol, PairingRequirement, FeatureName, FeatureState
+from pyatv.const import Protocol, PairingRequirement, FeatureName, FeatureState, PowerState
 from pyatv.exceptions import AuthenticationError, InvalidCredentialsError, PairingError
 from pyatv.protocols import PROTOCOLS
 from zeroconf.asyncio import AsyncServiceBrowser, AsyncZeroconf
 
 logging.disable(logging.CRITICAL)
-COMMANDS = {'up': 'Up', 'down': 'Down', 'left': 'Left', 'right': 'Right', 'select': 'Select', 'menu': 'Menu', 'home': 'Home', 'play_pause': 'PlayPause', 'volume_up': 'VolumeUp', 'volume_down': 'VolumeDown'}
+COMMANDS = {'up': 'Up', 'down': 'Down', 'left': 'Left', 'right': 'Right', 'select': 'Select', 'menu': 'Menu', 'home': 'Home', 'play_pause': 'PlayPause', 'volume_up': 'VolumeUp', 'volume_down': 'VolumeDown', 'power': 'TurnOn'}
 PAIR_PROTOCOLS = (Protocol.Companion, Protocol.MRP, Protocol.AirPlay)
 
 def emit(obj):
@@ -51,6 +51,7 @@ class Bridge:
         self.pairing = None
         self.pair_device = None
         self.connected_id = None
+        self.last_power = PowerState.Unknown
 
     def connection_closed(self):
         self.atv = None
@@ -62,6 +63,20 @@ class Bridge:
 
     def capabilities(self):
         return {cmd: self.atv.features.get_feature(getattr(FeatureName, feature)).state.name for cmd, feature in COMMANDS.items()}
+
+    def power(self):
+        # Some tvOS versions never report their power state, so fall back to the last thing we asked for.
+        state = self.atv.power.power_state
+        return self.last_power if state == PowerState.Unknown else state
+
+    def powerstate_update(self, old_state, new_state):
+        emit({'event': 'power', 'power': new_state.name})
+
+    async def toggle_power(self):
+        turn_on = self.power() != PowerState.On
+        await (self.atv.power.turn_on() if turn_on else self.atv.power.turn_off())
+        self.last_power = PowerState.On if turn_on else PowerState.Off
+        return self.last_power.name
 
     async def disconnect(self):
         atv, self.atv = self.atv, None
@@ -126,7 +141,12 @@ class Bridge:
                 if any(caps[c] == 'Available' for c in ('up', 'select', 'menu')):
                     self.connected_id = ident
                     self.atv.listener = self
-                    return {'connected': True, 'device': ident, 'capabilities': caps}
+                    self.last_power = PowerState.Unknown
+                    power = 'Unknown'
+                    if caps['power'] == 'Available':
+                        self.atv.power.listener = self
+                        power = self.power().name
+                    return {'connected': True, 'device': ident, 'capabilities': caps, 'power': power}
                 await self.disconnect()
         return {'connected': False, 'needsPairing': bool(protocol), 'protocol': protocol}
 
@@ -224,6 +244,8 @@ class Bridge:
             allowed = (FeatureState.Available,) if command.startswith('volume_') else (FeatureState.Available, FeatureState.Unknown)
             if state not in allowed:
                 raise NotImplementedError('unavailable')
+            if command == 'power':
+                return {'sent': command, 'capabilities': self.capabilities(), 'power': await self.toggle_power()}
             # The audio interface waits for a level event that HDMI/IR outputs may never emit.
             # RemoteControl sends an actual volume key down/up through the paired protocol.
             target = self.atv.remote_control

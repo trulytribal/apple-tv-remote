@@ -3,7 +3,7 @@ from ipaddress import IPv4Address
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 from bridge import Bridge, COMMANDS, scan_network
-from pyatv.const import Protocol, PairingRequirement, FeatureState
+from pyatv.const import Protocol, PairingRequirement, FeatureState, PowerState
 from pyatv.conf import AppleTV, ManualService
 from pyatv.exceptions import PairingError
 
@@ -24,6 +24,18 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(NotImplementedError):
             await b.handle({'action': 'command', 'command': 'volume_up'})
         volume.assert_not_awaited()
+
+    async def test_power_switches_to_the_other_state(self):
+        for state, expected in ((PowerState.Off, ['on', 'on']), (PowerState.On, ['off', 'off']), (PowerState.Unknown, ['on', 'off'])):
+            sent = []
+            async def turn_on(): sent.append('on')
+            async def turn_off(): sent.append('off')
+            b = Bridge()
+            b.atv = SimpleNamespace(features=SimpleNamespace(get_feature=lambda f: SimpleNamespace(state=FeatureState.Available)), power=SimpleNamespace(power_state=state, turn_on=turn_on, turn_off=turn_off))
+            for _ in expected:
+                result = await b.handle({'action': 'command', 'command': 'power'})
+            self.assertEqual(sent, expected, state)
+            self.assertEqual(result['power'], 'On' if expected[-1] == 'on' else 'Off')
 
     async def test_volume_uses_remote_key_not_notification_wait(self):
         b=Bridge()
@@ -83,7 +95,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         ident = b.device_id(config)
         self.assertEqual(ident, 'companion-id')
         b.devices[ident] = config
-        atv = SimpleNamespace(features=SimpleNamespace(get_feature=lambda f: SimpleNamespace(state=FeatureState.Available)))
+        atv = SimpleNamespace(power=SimpleNamespace(power_state=PowerState.Off), features=SimpleNamespace(get_feature=lambda f: SimpleNamespace(state=FeatureState.Available)))
         with patch('bridge.pyatv.connect', AsyncMock(return_value=atv)) as connect:
             first = await b.handle({'action': 'connect', 'device': ident})
             self.assertEqual(first, {'connected': False, 'needsPairing': True, 'protocol': 'Companion'})
@@ -93,6 +105,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             ]})
             result = await b.handle({'action': 'connect', 'device': ident})
         self.assertTrue(result['connected'])
+        self.assertEqual(result['power'], 'Off')
         self.assertEqual(connect.call_args.args[0].get_service(Protocol.Companion).credentials,
                          'saved-credential')
 

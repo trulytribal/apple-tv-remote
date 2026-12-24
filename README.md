@@ -5,6 +5,7 @@ A slim Apple TV remote for macOS and Linux. Control your TV with the mouse or, b
 ![The remote in two finishes, the TV chooser, and settings](docs/screenshot.png)
 
 - **Keyboard first.** Arrow keys move, Return selects, and the on-screen buttons respond as you type.
+- **Turns the TV on.** Wake your Apple TV, or put it to sleep, with the power button.
 - **Pairs once.** Enter the code from your TV the first time. After that, the app connects when you open it.
 - **Yours to adjust.** Change any shortcut and pick from five finishes.
 - **Local only.** The app talks to your Apple TV over your own network. There is no account and no server.
@@ -37,6 +38,7 @@ If your TV doesn't appear, wake it and check that both devices are on the same n
 | Home | H |
 | Play or pause | Space |
 | Volume down / up | - / = |
+| Turn the TV on or off | P |
 
 Shortcuts work while the remote is the active window. Change them in Settings, the bottom-left button on the remote.
 
@@ -87,7 +89,6 @@ The tests use a simulated Apple TV, so you don't need a real one.
 ## Limitations
 
 - No Windows version.
-- No power control.
 - Older Apple TVs that use the legacy DMAP pairing method are not supported.
 
 ## License
