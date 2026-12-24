@@ -76,6 +76,7 @@ npm start
 | --- | --- |
 | `npm test` | Run every test |
 | `npm run build:mac` | Build the `.dmg` |
+| `npm run release:mac` | Build, sign, and notarize the `.dmg` |
 | `npm run build:linux` | Build the `.tar.gz`, on Linux |
 | `npm run install:mac` | Build and install to `~/Applications` |
 

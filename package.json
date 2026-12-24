@@ -13,7 +13,8 @@
     "install:mac": "scripts/install_mac.sh",
     "build:bridge": "scripts/build_bridge.sh",
     "build:mac": "npm run build:bridge && electron-builder --mac --publish never",
-    "build:linux": "npm run build:bridge && electron-builder --linux --publish never"
+    "build:linux": "npm run build:bridge && electron-builder --linux --publish never",
+    "release:mac": "scripts/release_mac.sh"
   },
   "devDependencies": {
     "electron": "44.5.1",
@@ -74,6 +75,9 @@
           "to": "LICENSE"
         }
       ]
+    },
+    "dmg": {
+      "sign": true
     }
   }
 }
