@@ -28,8 +28,8 @@ async function run() {
   await win.loadFile(path.join(__dirname, '../src/index.html'));
   page.debugger.attach();
   await page.debugger.sendCommand('Emulation.setFocusEmulationEnabled', {enabled:true});
-  await wait(300);
   const js = code => page.executeJavaScript(code);
+  while (!await js("badge.textContent === 'Connected'")) await wait(50);
   const press = async key => {
     page.sendInputEvent({type:'keyDown', keyCode:key});
     if (key === 'Return') page.sendInputEvent({type:'char', keyCode:'\r'});
@@ -38,7 +38,7 @@ async function run() {
     return js('sent()');
   };
   const click = async selector => {
-    await js('Promise.all(document.getAnimations().map(a => a.finished))');
+    await js('Promise.allSettled(document.getAnimations().map(a => a.finished)).then(() => {})');
     const point = await js(`(() => {const r = document.querySelector('${selector}').getBoundingClientRect(); return {x:Math.round(r.x + r.width / 2), y:Math.round(r.y + r.height / 2)};})()`);
     for (const type of ['mouseDown', 'mouseUp']) page.sendInputEvent({type, ...point, button:'left', clickCount:1});
     await wait(60);
@@ -60,4 +60,4 @@ async function run() {
 }
 
 if (process.type === 'renderer') fakeTV();
-else run().then(() => process.exit(0), error => {console.error(error.message); process.exit(1);});
+else run().then(() => process.exit(0), error => {console.error(error?.message ?? error); process.exit(1);});
